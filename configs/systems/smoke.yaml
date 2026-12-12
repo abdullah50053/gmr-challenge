@@ -1,0 +1,7 @@
+name: smoke
+description: "Smoke test: four wall-mounted Mid-360 lidars on the 6 m catwalks."
+sensors:
+  - { id: lidar_n, sensor: livox_mid360, mount: { type: fixed, position: [0, 34.2, 6.3], rpy_deg: [0, 0, -90] } }
+  - { id: lidar_s, sensor: livox_mid360, mount: { type: fixed, position: [0, -34.2, 6.3], rpy_deg: [0, 0, 90] } }
+  - { id: lidar_e, sensor: livox_mid360, mount: { type: fixed, position: [38.2, 0, 6.3], rpy_deg: [0, 0, 180] } }
+  - { id: lidar_w, sensor: livox_mid360, mount: { type: fixed, position: [-38.2, 0, 6.3], rpy_deg: [0, 0, 0] } }

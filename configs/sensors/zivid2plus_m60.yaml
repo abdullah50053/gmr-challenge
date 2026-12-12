@@ -1,0 +1,20 @@
+id: zivid2plus_m60
+make: Zivid
+model: Zivid 2+ M60
+category: structured_light
+datasheet_url: https://www.zivid.com/zivid-2-plus-m60
+verified: false
+spec_notes: "5 MP, optimal distance ~0.6 m, FOV ~0.38 x 0.32 m at 0.6 m, point precision ~0.06 mm. For tight spaces (wheel wells, gaps)."
+range_m: { min: 0.35, max: 1.1 }
+pattern: { type: pinhole, h_fov_deg: 35.3, v_fov_deg: 29.6, width_px: 2448, height_px: 2048, capture_s: 0.6 }
+noise:
+  range_sigma: { a: 0.00003, b: 0, c: 0.0002 }
+  angular_sigma_deg: 0
+  bias_sigma_m: 0.0002
+  scale_sigma: 0.0005
+  max_incidence_deg: 75
+  dropout: 0.01
+mass_kg: 0.88
+power: { type: wired, supply: "24 V from host platform", watts: 60 }
+price: { usd: 12000, basis: estimate, source: "estimate from Zivid 2+ family list prices (Stemmer Imaging)" }
+model_asset: models/zivid2plus.glb

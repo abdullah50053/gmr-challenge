@@ -1,0 +1,16 @@
+id: flir_bfs_pose_cam
+make: Teledyne FLIR
+model: Blackfly S BFS-PGE-123S6M-C + 12 mm lens
+category: pose_camera
+datasheet_url: https://www.flir.com/products/blackfly-s-gige/?model=BFS-PGE-123S6M-C
+verified: false
+spec_notes: "12.3 MP mono (4096 x 3000, 3.45 um pixels), with a 12 mm lens HFOV ~61 deg. Reads coded targets for absolute pose (PnP). Modelled with 0.3 px corner noise."
+range_m: { min: 0.5, max: 40 }
+pattern: { type: pinhole, h_fov_deg: 61.0, v_fov_deg: 46.6, width_px: 4096, height_px: 3000, capture_s: 0.05 }
+noise:
+  range_sigma: { a: 0, b: 0, c: 0 }
+  angular_sigma_deg: 0
+mass_kg: 0.09
+power: { type: wired, supply: "PoE from host platform", watts: 3 }
+price: { usd: 1700, basis: distributor, source: "FLIR / Edmund Optics camera + lens list prices, to confirm" }
+model_asset: models/flir_blackfly_s.glb

@@ -1,0 +1,20 @@
+id: zivid2plus_lr110
+make: Zivid
+model: Zivid 2+ LR110
+category: structured_light
+datasheet_url: https://www.zivid.com/zivid-2-plus-lr110
+verified: false
+spec_notes: "5 MP (2448x2048), optimal distance ~1.1 m, FOV ~1.09 x 0.85 m at 1.1 m, point precision ~0.26 mm. Trueness error modelled as per-capture bias + scale error after hand-eye calibration."
+range_m: { min: 0.5, max: 1.8 }
+pattern: { type: pinhole, h_fov_deg: 52.7, v_fov_deg: 42.2, width_px: 2448, height_px: 2048, capture_s: 0.6 }
+noise:
+  range_sigma: { a: 0.00005, b: 0, c: 0.0002 }
+  angular_sigma_deg: 0
+  bias_sigma_m: 0.0004
+  scale_sigma: 0.0005
+  max_incidence_deg: 75
+  dropout: 0.01
+mass_kg: 1.0
+power: { type: wired, supply: "24 V from host platform", watts: 60 }
+price: { usd: 13909, low: 11127, high: 16691, basis: estimate, source: "Stemmer Imaging list price of sister model M130 (EUR 12,500), as used in the GMR sample BOM" }
+model_asset: models/zivid2plus.glb
