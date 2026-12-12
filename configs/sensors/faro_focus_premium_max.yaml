@@ -1,0 +1,20 @@
+id: faro_focus_premium_max
+make: FARO Technologies
+model: Focus Premium Max
+category: tls
+datasheet_url: https://www.faro.com/en/Products/Hardware/Focus-Premium-Laser-Scanners
+verified: false
+spec_notes: "Phase-shift TLS. Range 0.5-400 m (FARO press release 2024-10-15), 3D point accuracy 2 mm @10 m / 3.5 mm @25 m, ranging error +/-1 mm, angular accuracy 19 arcsec, up to 2 M pts/s (FARO brochure CMO9773 rev 11/2024 via reseller page). Modelled at 0.5 M pts/s effective (low-noise quality settings). FOV 360 x 300 deg, scan-area (window) selection, resolutions 1/1 .. 1/8 = 0.0088 .. 0.070 deg. Stop-and-go on an AMR + lift; pose from surveyed targets."
+range_m: { min: 0.6, max: 400 }
+pattern: { type: spherical_grid, h_fov_deg: 360, v_min_deg: -60, v_max_deg: 90, points_per_s: 500000, step_options_deg: [0.008789, 0.017578, 0.035156, 0.043945, 0.070313] }
+noise:
+  range_sigma: { a: 0.0002, b: 0.00003, c: 0 }
+  angular_sigma_deg: 0.0053
+  bias_sigma_m: 0.0008
+  scale_sigma: 0.00005
+  max_incidence_deg: 80
+  dropout: 0.002
+mass_kg: 4.4
+power: { type: battery, watts: 19, runtime_min: 240, charge_min: 120 }
+price: { usd: 70000, low: 60000, high: 85000, basis: quote_required, source: "no public price; reseller comparisons place it at the top of the Focus line. Estimate pending a FARO reseller quote" }
+model_asset: models/faro_focus.glb

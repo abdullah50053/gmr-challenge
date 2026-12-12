@@ -37,3 +37,34 @@ export function observeTargets(scene: TruthScene, cam: CameraModel, camTruePose:
   }
   return obs;
 }
+
+/**
+ * TRUTH SIDE: target centres measured by a laser scanner in its own frame. A TLS fits each
+ * coded target's centre from the points on it (a fast low-resolution pass over the full dome),
+ * so a target counts if it is in range, faces the scanner, lies inside the scanner's vertical
+ * field of view and is not occluded. Centre noise grows with range and incidence.
+ */
+export function observeTlsTargets(scene: TruthScene, truePose: Pose, targets: Target[], elMinDeg: number, maxRange: number, rng: Rng): { id: number; p: [number, number, number] }[] {
+  const inv = invert(truePose);
+  const out: { id: number; p: [number, number, number] }[] = [];
+  const o = truePose.t;
+  const dir = new Float32Array(3);
+  const sinElMin = Math.sin((elMinDeg * Math.PI) / 180);
+  for (const t of targets) {
+    const dx = t.center[0] - o[0], dy = t.center[1] - o[1], dz = t.center[2] - o[2];
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist > maxRange || dist < 0.6) continue;
+    if (dz / dist < sinElMin) continue;
+    const cosInc = -(dx * t.normal[0] + dy * t.normal[1] + dz * t.normal[2]) / dist;
+    if (cosInc < Math.cos((75 * Math.PI) / 180)) continue;
+    // enough scan points across the target to fit its centre (0.035 deg pass): >= 12
+    if (t.size * cosInc / (dist * 0.035 * Math.PI / 180) < 12) continue;
+    dir[0] = dx / dist; dir[1] = dy / dist; dir[2] = dz / dist;
+    const hit = scene.cast({ R: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), t: o }, dir, 1, dist + 0.05);
+    if (isFinite(hit.dist[0]) && hit.dist[0] < dist - 0.02) continue;
+    const s = (0.0003 + 0.00005 * dist) * Math.min(2.5, 1 / Math.max(cosInc, 0.2));
+    const p = transformPoint(inv, t.center[0] + rng.gauss(s), t.center[1] + rng.gauss(s), t.center[2] + rng.gauss(s));
+    out.push({ id: t.id, p: [p[0], p[1], p[2]] });
+  }
+  return out;
+}

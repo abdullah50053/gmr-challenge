@@ -17,7 +17,7 @@ import type { SystemSpec, SensorSpec } from '../hw/schema.js';
 import type { Catalog } from '../hw/validate.js';
 import { TruthScene, LABEL_OBJECT } from '../truth/scene.js';
 import { measure } from '../truth/measure.js';
-import { observeTargets } from '../truth/fiducialObs.js';
+import { observeTargets, observeTlsTargets } from '../truth/fiducialObs.js';
 import { checkUnit, checkDrone, type CollisionEvent } from '../truth/collision.js';
 import { generateRays, rangeSigma } from '../common/sensors.js';
 import { poseFromXYZRPY, perturb, perturbAbout, compose, invert, lookAlong, transformPoint, type Pose } from '../common/pose.js';
@@ -37,6 +37,8 @@ import { floorCorrection } from '../pipeline/floorPlane.js';
 import { scanToPoints } from '../common/scan.js';
 import { MIR_UR10E_UNIT, shoulderZRange, armMoveTime } from '../hw/unitModel.js';
 import { DronePlacer, M350_GEOMETRY } from '../pipeline/dronePlacer.js';
+import { TlsPlanner, type TlsSetup } from '../pipeline/tlsPlanner.js';
+import { registerTargets } from '../pipeline/targetReg.js';
 
 const D2R = Math.PI / 180;
 /** debug switches: environment variables under Node, absent in the browser */
@@ -45,7 +47,8 @@ const ENV: Record<string, string | undefined> = (globalThis as any).process?.env
 /** Live events for viewers (the web app); all positions are TRUE world positions, for display only. */
 export type MissionEvent =
   | { type: 'fixed'; id: string; product: string; t: number[]; R: number[] }
-  | { type: 'units'; units: { id: string; kind: 'ground' | 'drone'; dock: number[]; sensors: string[] }[] }
+  | { type: 'units'; units: { id: string; kind: 'ground' | 'drone' | 'tls'; dock: number[]; sensors: string[] }[] }
+  | { type: 'tlsscan'; unit: string; t0: number; t1: number; pos: number[]; win: { azMin: number; azMax: number; elMin: number; elMax: number }; step: number; ok: boolean; points: number }
   | { type: 'roi'; min: number[]; max: number[] }
   | { type: 'points'; t: number; xyz: Float32Array; precise: boolean }
   | { type: 'move'; unit: string; t0: number; t1: number; path: number[][] }
@@ -66,11 +69,17 @@ export interface MissionOptions {
   onEvent?: (e: MissionEvent) => void;
   /** points per preview sample: one in N kept points is sent to onEvent */
   previewEvery?: { precise: number; coarse: number };
+  /** diminishing-returns stop: end the mission when the precise points added over the trailing
+   *  window are below this fraction of all precise points so far (0 = never) */
+  stopRate?: number;
+  stopWindow_s?: number;
 }
 
 interface UnitState {
   id: string;
-  kind: 'ground' | 'drone';
+  kind: 'ground' | 'drone' | 'tls';
+  /** tls: planned setups not yet executed */
+  queue: TlsSetup[];
   /** drone: estimated body position, flight seconds used on the current battery, battery swaps */
   body: [number, number, number];
   airUsed: number;
@@ -133,9 +142,9 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
 
   // ---------- shared measurement -> pipeline path ----------
   let roiGate: { min: number[]; max: number[] } | null = null;
-  function ingest(scan: Scan, spec: SensorSpec, estPose: Pose, poseSigmaT: number, poseSigmaR: number, opts: { precise: boolean; occStride: number; t: number }) {
+  function ingest(scan: Scan, spec: SensorSpec, estPose: Pose, poseSigmaT: number, poseSigmaR: number, opts: { precise: boolean; occStride: number; t: number; noFloorFix?: boolean; previewEvery?: number }) {
     let floorInfo: any = null;
-    if (opts.precise) {
+    if (opts.precise && !opts.noFloorFix) {
       const fc = floorCorrection(scanToPoints(scan, estPose));
       if (fc) {
         estPose = fc.pose(estPose);
@@ -183,7 +192,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const xyz = new Float32Array(keep);
     const sg = new Float32Array(sig);
     if (opt.onEvent) {
-      const every = opts.precise ? pv.precise : pv.coarse;
+      const every = opts.previewEvery ?? (opts.precise ? pv.precise : pv.coarse);
       const m = Math.floor(xyz.length / 3 / every);
       if (m > 0) {
         const pr = new Float32Array(m * 3);
@@ -202,12 +211,21 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       else if (sg[i] > 0.005) lidarPts.push(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]);
     }
 
-    if (opts.precise) stats.precisePts += sg.length;
+    if (opts.precise) {
+      stats.precisePts += sg.length;
+      let nNew = 0;
+      for (let i = 0; i < improved.length; i++) nNew += improved[i];
+      gainLog.push([opts.t, nNew]);
+      gainTotal += nNew;
+    }
     else stats.lidarPts += sg.length;
     lastFloor = floorInfo;
     return sg.length;
   }
   let lastFloor: any = null;
+  // precise points added over time (for the diminishing-returns stop)
+  const gainLog: [number, number][] = [];
+  let gainTotal = 0;
 
   // ---------------- 1. fixed sensors ----------------
   for (const inst of sys.sensors) {
@@ -226,13 +244,13 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
 
   // ---------------- units ----------------
   const units: UnitState[] = sys.units.map((u, ui) => {
-    const kind: 'ground' | 'drone' = u.platforms.some((p) => cat.platforms.get(p)?.type === 'drone') ? 'drone' : 'ground';
     const mine = sys.sensors.filter((s) => s.mount.type === 'platform' && s.mount.unit === u.id);
+    const kind: 'ground' | 'drone' | 'tls' = u.platforms.some((p) => cat.platforms.get(p)?.type === 'drone') ? 'drone' : mine.some((m) => cat.sensors.get(m.sensor)?.category === 'tls') ? 'tls' : 'ground';
     const find = (link: string) => {
       const s = mine.find((m) => m.mount.type === 'platform' && m.mount.link === link);
       return s ? { inst: s.id, spec: cat.sensors.get(s.sensor)! } : null;
     };
-    const scanLink = kind === 'drone' ? 'gimbal' : 'tool0';
+    const scanLink = kind === 'drone' ? 'gimbal' : kind === 'tls' ? 'lift_top' : 'tool0';
     const zivid = find(scanLink);
     if (!zivid) throw new Error(`unit ${u.id} has no scanner on ${scanLink}`);
     const ext = lookAlong([-0.08, 0, 0.07], [-1, 0, -1.2]);
@@ -243,6 +261,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     return {
       id: u.id,
       kind,
+      queue: [],
       body: [u.dock[0], u.dock[1], u.dock[2] + 1.5],
       airUsed: 0,
       swaps: 0,
@@ -366,7 +385,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       say(`nav debug ${u.id} dock ${u.dock} trav5x5 ${tr} path-to-centre ${p ? p.length + ' wps' : 'NONE'}`);
     }
   }
-  const zSpec = units[0]?.zivid.spec;
+  const zSpec = units.find((u) => u.kind !== 'tls')?.zivid.spec;
   if (!units.length || !zSpec || zSpec.pattern.type !== 'pinhole') {
     return finish();
   }
@@ -383,7 +402,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     };
   };
   const poseInfo = (u: UnitState) => (u.poseCam ? { cam: cameraModel(4096, 3000, 98), extrinsic: u.extrinsicCal, targets: [...survey.values()] } : null);
-  const groundUnit = units.find((u) => u.kind === 'ground');
+  const groundUnit = units.find((u) => u.kind === 'ground') ?? units.find((u) => u.kind !== 'tls');
   const droneUnit = units.find((u) => u.kind === 'drone');
   const baseCfg = { coverCells: 250, maxLooks: 3, seeds: 500, minGain: 2, headClearance: 0.2, minPredTargets: 6, frontierWeight: 0.15 };
   const planner = new ViewPlanner(occ, surf, nav, g, optics((groundUnit ?? units[0]).zivid.spec), { ...baseCfg, maxSensorZ: 3.2 }, poseInfo(groundUnit ?? units[0]));
@@ -406,6 +425,17 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       say(`air z=${z}: ${line}`);
     }
   }
+  // stop-and-go laser scanners: bulk coverage of everything visible from the floor
+  const tlsUnit = units.find((u) => u.kind === 'tls');
+  let tlsPlanner: TlsPlanner | null = null;
+  const tlsHeadZ = (stroke: number) => g.deckZ + g.liftBaseZ + stroke + 0.3;
+  if (tlsUnit && tlsUnit.zivid.spec.pattern.type === 'spherical_grid') {
+    const ts = tlsUnit.zivid.spec, tp = ts.pattern as Extract<SensorSpec['pattern'], { type: 'spherical_grid' }>;
+    const strokes = [g.liftStroke, 0.05];
+    tlsPlanner = new TlsPlanner(occ, surf, nav, { rMin: ts.range_m.min, rPrecise: Number(ENV.TLS_RANGE ?? 8), maxIncidenceDeg: 65, steps: tp.step_options_deg, pointsPerS: tp.points_per_s, overheadS: 25, spacing: 0.0032, heads: strokes.map(tlsHeadZ), driveSpeed: g.speed }, (id) => planner.covered(id));
+    tlsPlanner.strokes = strokes;
+    if (roiBox) tlsPlanner.roi = roiBox;
+  }
   const plannerFor = (u: UnitState) => (u.kind === 'drone' ? dronePlanner! : planner);
   // drones work the high surfaces the ground units cannot reach; ground units everything else
   const HIGH_Z = 2.6;
@@ -420,6 +450,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   const ground = units.filter((u) => u.kind === 'ground');
   const regions: (((x: number, y: number, z: number) => boolean) | undefined)[] = units.map((u) => {
     if (u.kind === 'drone') return highRegion;
+    if (u.kind === 'tls') return undefined;
     const i = ground.indexOf(u);
     if (!roi) return undefined;
     const ax = roi.max[0] - roi.min[0] >= roi.max[1] - roi.min[1] ? 0 : 1;
@@ -433,21 +464,58 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
 
   const cam = units[0].poseCam ? cameraModel(units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.width_px : 4096, units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.height_px : 3000, units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.h_fov_deg : 98) : null;
   const reserved = new Set<number>();
+  const stopRate = opt.stopRate ?? Number(ENV.STOP_RATE ?? 0.03);
+  const stopWin = opt.stopWindow_s ?? 600;
 
+  // the laser scanners plan first, so the arm and drone units leave their surfaces to them
+  const tlsPlan = (u: UnitState) => {
+    if (!tlsPlanner) return;
+    const from: [number, number] = [u.estBase[0], u.estBase[1]];
+    u.queue = tlsPlanner.plan(from, 6, reserved, rng.fork(900 + rounds), Number(ENV.TLS_MINGAIN ?? 250));
+    if (ENV.DEBUG_TLS) say(`  ${u.id}: planned ${u.queue.length} TLS setups, gains ${u.queue.map((q) => q.gain.toFixed(0)).join(' ')}`);
+  };
   // ---------------- 3. mission loop ----------------
   let rounds = 0;
+  for (const u of units) if (u.kind === 'tls') tlsPlan(u);
   while (units.some((u) => !u.done)) {
     if ((performance.now() - wall0) / 1000 > opt.maxWall_s) {
       say('wall-time budget reached');
       break;
     }
     const u = units.filter((x) => !x.done).sort((a, b) => a.clock - b.clock)[0];
+    if (stopRate > 0 && u.clock > stopWin * 1.5 && gainTotal > 0) {
+      let recent = 0;
+      for (const [t, n] of gainLog) if (t > u.clock - stopWin && t <= u.clock) recent += n;
+      if (recent < stopRate * gainTotal) {
+        say(`diminishing returns at t=${(u.clock / 60).toFixed(1)} min: ${recent} new precise points in the last ${stopWin / 60} min (${((recent / gainTotal) * 100).toFixed(1)}% of ${gainTotal}); mission complete`);
+        log.stop = { t: u.clock, recent, total: gainTotal };
+        for (const x of units) x.done = true;
+        break;
+      }
+    }
     if (u.clock > opt.maxSimTime_s) {
       u.done = true;
       continue;
     }
     nav.rebuild();
     const ui = units.indexOf(u);
+    if (u.kind === 'tls') {
+      rounds++;
+      if (!u.queue.length) tlsPlan(u);
+      if (!u.queue.length) {
+        u.done = true;
+        continue;
+      }
+      // nearest queued setup next
+      u.queue.sort((a, b) => Math.hypot(a.pos[0] - u.estBase[0], a.pos[1] - u.estBase[1]) - Math.hypot(b.pos[0] - u.estBase[0], b.pos[1] - u.estBase[1]));
+      const s = u.queue.shift()!;
+      if (!executeTlsSetup(u, s)) {
+        for (const id of s.predicted) reserved.delete(id);
+        u.idleRounds++;
+        if (u.idleRounds > 6) u.done = true;
+      } else u.idleRounds = 0;
+      continue;
+    }
     const pl = plannerFor(u);
     const views = pl.plan({ base: u.kind === 'drone' ? u.body : u.estBase, sensor: u.sensorEst, stroke: u.stroke }, opt.viewsPerRound, regions[ui], rng.fork(100 + rounds), reserved);
     rounds++;
@@ -474,14 +542,24 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
 
   // ---------------------------------------------------------------------------
   function executeView(u: UnitState, v: PlannedView): boolean {
-    // drive
+    const dr = driveTo(u, v.base);
+    if (dr === 'nopath') {
+      surf.looks[v.seed] = Math.max(surf.looks[v.seed], 3);
+      return false;
+    }
+    if (dr === 'blocked') return false;
+    return armCapture(u, v);
+  }
+
+  /** Drive a ground unit to a base pose: A* path, collision checks, mast-lidar re-scans every 4 m. */
+  function driveTo(u: UnitState, target: [number, number, number]): 'ok' | 'nopath' | 'blocked' {
+    const v = { base: target };
     const moved = Math.hypot(v.base[0] - u.estBase[0], v.base[1] - u.estBase[1]) > 0.05;
     if (moved) {
       const path = nav.path([u.estBase[0], u.estBase[1]], [v.base[0], v.base[1]]);
       if (!path) {
         if (ENV.DEBUG_NAV) say(`  ${u.id}: no path ${u.estBase.map((x) => x.toFixed(1))} -> ${v.base.map((x) => x.toFixed(1))} (goal trav ${nav.traversable(v.base[0], v.base[1])})`);
-        surf.looks[v.seed] = Math.max(surf.looks[v.seed], 3);
-        return false;
+        return 'nopath';
       }
       const L = pathLength(path);
       // drive; every 4 m the mast lidar re-scans and the remaining path is re-checked
@@ -513,7 +591,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         u.estBase = [p[0], p[1], v.base[2]];
         u.trueBase = [p[0] + rng.gauss(0.015), p[1] + rng.gauss(0.015), v.base[2]];
         nav.rebuild();
-        return false;
+        return 'blocked';
       }
       emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + L / g.speed, path: path.map((q) => [q[0], q[1], 0]) });
       u.clock += L / g.speed + 3; // drive + settle
@@ -524,6 +602,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       carveFootprint(u.estBase[0], u.estBase[1]);
       mastLidarScan(u, 0.5);
     }
+    return 'ok';
+  }
+
+  function armCapture(u: UnitState, v: PlannedView): boolean {
     // lift + arm
     const liftT = Math.abs(v.stroke - u.stroke) / g.liftSpeed;
     u.stroke = v.stroke;
@@ -539,6 +621,52 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const ev = checkUnit({ unit: u.id, base: u.trueBase, footprint: g.footprint, liftTopZ: v.shoulder[2], shoulder: [trueSensor.t[0] - (sp[0] - v.shoulder[0]), trueSensor.t[1] - (sp[1] - v.shoulder[1]), v.shoulder[2]], sensor: [trueSensor.t[0], trueSensor.t[1], trueSensor.t[2]] }, u.clock, truthTargets);
     if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: "collision", ev: e }); }
     return doCapture(u, v, trueSensor, odomSensor, trueSensor, { zivid: u.zivid, poseCam: u.poseCam, extrinsicTrue: u.extrinsicTrue, extrinsicCal: u.extrinsicCal });
+  }
+
+  // ---------------------------------------------------------------------------
+  /** TLS: drive, raise the lift, measure the targets for the pose, sweep the window, fuse. */
+  function executeTlsSetup(u: UnitState, st: TlsSetup): boolean {
+    const yaw = u.estBase[2];
+    const dr = driveTo(u, [st.pos[0], st.pos[1], yaw]);
+    if (dr !== 'ok') return false;
+    const spec = u.zivid.spec;
+    const liftT = Math.abs(st.stroke - u.stroke) / g.liftSpeed;
+    u.stroke = st.stroke;
+    u.clock += liftT;
+    const headZ = tlsHeadZ(st.stroke);
+    const tb = u.trueBase, eb = u.estBase;
+    // the scanner's own frame: levelled by its dual-axis compensator, azimuth zero = world +X as
+    // commanded from the base heading estimate (the true heading differs by the AMR's yaw error)
+    const truePose = poseFromXYZRPY(tb[0], tb[1], headZ + rng.gauss(0.003), rng.gauss(0.01 * D2R), rng.gauss(0.01 * D2R), tb[2] - eb[2] + rng.gauss(0.05 * D2R));
+    const est0 = poseFromXYZRPY(eb[0], eb[1], headZ, 0, 0, 0);
+    const ev = checkUnit({ unit: u.id, base: u.trueBase, footprint: g.footprint, liftTopZ: headZ - 0.2, shoulder: [tb[0], tb[1], headZ - 0.2], sensor: [tb[0], tb[1], headZ] }, u.clock, truthTargets);
+    if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: 'collision', ev: e }); }
+    const rays = generateRays(spec, { step_deg: st.step, az_min_deg: st.win.azMin, az_max_deg: st.win.azMax, el_min_deg: st.win.elMin, el_max_deg: st.win.elMax }, rng.fork(500 + stats.captures));
+    const t0 = u.clock;
+    const { scan } = measure(truth, spec, u.zivid.inst, truePose, rays, u.clock, rng.fork(600 + stats.captures));
+    const obs = observeTlsTargets(truth, truePose, targetsTrue, -60, 25, rng.fork(700 + stats.captures));
+    const reg = registerTargets(obs, survey, est0);
+    const scanS = 25 + rays.duration_s; // settle + level + target pass + start/stop, then the sweep
+    u.clock += scanS;
+    let added = 0;
+    if (reg && reg.rmsMm < 3) {
+      const ang = spec.noise.angular_sigma_deg * D2R;
+      added = ingest(scan, spec, reg.pose, reg.sigmaT + 0.0002, reg.sigmaR + ang, { precise: true, occStride: 37, t: u.clock, noFloorFix: true, previewEvery: 400 });
+      for (const id of st.predicted) surf.looks[id]++;
+    } else u.pnpFails++;
+    for (const id of st.predicted) reserved.delete(id);
+    u.captures++;
+    stats.captures++;
+    const errProbe = (() => {
+      if (!reg) return null;
+      const a = transformPoint(reg.pose, 8, 0, 0), b = transformPoint(truePose, 8, 0, 0);
+      return +(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * 1000).toFixed(2);
+    })();
+    u.traj.push({ t: u.clock, capture: true, tls: true, sensor_true: { R: [...truePose.R], t: [...truePose.t] }, stroke: st.stroke, win: st.win, step: st.step, rays: rays.count, gain: st.gain, added, reg: reg ? { n: reg.n, rms_mm: +reg.rmsMm.toFixed(2) } : null, pnp: reg ? true : null, pose_err_mm: errProbe ?? 99 });
+    emit({ type: 'tlsscan', unit: u.id, t0, t1: u.clock, pos: [tb[0], tb[1], headZ], win: st.win, step: st.step, ok: !!reg, points: added });
+    emit({ type: 'progress', simT: u.clock, captures: stats.captures, fused: fusion.size, wall: (performance.now() - wall0) / 1000 });
+    if (ENV.DEBUG_TLS) say(`  ${u.id} TLS @(${st.pos.map((x) => x.toFixed(1))}) t=${(u.clock / 60).toFixed(1)} min step ${st.step} win az ${st.win.azMin.toFixed(0)}..${st.win.azMax.toFixed(0)} el ${st.win.elMin.toFixed(0)}..${st.win.elMax.toFixed(0)} rays ${(rays.count / 1e6).toFixed(1)}M scan ${scanS.toFixed(0)} s, targets ${obs.length} reg ${reg ? `${reg.n} rms ${reg.rmsMm.toFixed(2)} mm, err@8m ${errProbe} mm` : 'FAILED'}, kept ${added}, predicted ${st.predicted.length}, wall ${((performance.now() - wall0) / 1000).toFixed(0)} s`);
+    return true;
   }
 
   // ---------------------------------------------------------------------------

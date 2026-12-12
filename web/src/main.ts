@@ -33,7 +33,7 @@ sun.position.set(-30, -50, 80);
 scene.add(sun);
 const legend = document.createElement('div');
 legend.className = 'legend';
-legend.innerHTML = '<span><i style="background:#4fd1c5"></i>precise scan</span><span><i style="background:#6b7480"></i>lidar</span><span><i style="background:#f2a541"></i>ground unit</span><span><i style="background:#b18cff"></i>drone</span><span><i style="background:#ff4d4d"></i>collision</span>';
+legend.innerHTML = '<span><i style="background:#4fd1c5"></i>precise scan</span><span><i style="background:#6b7480"></i>lidar</span><span><i style="background:#f2a541"></i>ground unit</span><span><i style="background:#b18cff"></i>drone</span><span><i style="background:#5ee08a"></i>laser scanner</span><span><i style="background:#ff4d4d"></i>collision</span>';
 view.appendChild(legend);
 
 function resize() {
@@ -117,7 +117,7 @@ function flushPoints() {
 // ---------------------------------------------------------------- robots
 interface UnitViz {
   id: string;
-  kind: 'ground' | 'drone';
+  kind: 'ground' | 'drone' | 'tls';
   obj: THREE.Group;
   path: number[];
   pathLine: THREE.Line;
@@ -144,6 +144,39 @@ function groundModel() {
   g.add(base, col, mast);
   return g;
 }
+function tlsModel() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.58, 0.3), new THREE.MeshStandardMaterial({ color: 0x5ee08a, roughness: 0.6 }));
+  base.position.z = 0.15;
+  const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 1.2), new THREE.MeshStandardMaterial({ color: 0x9aa3ad }));
+  col.position.z = 0.9;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.3), new THREE.MeshStandardMaterial({ color: 0x2b2f36 }));
+  head.position.z = 1.65;
+  g.add(base, col, head);
+  return g;
+}
+// TLS scan window: a fan of rays at the window edges, drawn to 8 m
+function tlsWedge(pos: number[], w: { azMin: number; azMax: number; elMin: number; elMax: number }, ok: boolean) {
+  const v: number[] = [];
+  const R = 8, d2r = Math.PI / 180;
+  const ray = (az: number, el: number) => [pos[0] + R * Math.cos(el * d2r) * Math.cos(az * d2r), pos[1] + R * Math.cos(el * d2r) * Math.sin(az * d2r), pos[2] + R * Math.sin(el * d2r)];
+  const n = Math.max(2, Math.ceil((w.azMax - w.azMin) / 15));
+  for (const el of [w.elMin, w.elMax]) {
+    let prev = ray(w.azMin, el);
+    for (let i = 1; i <= n; i++) {
+      const q = ray(w.azMin + ((w.azMax - w.azMin) * i) / n, el);
+      v.push(...prev, ...q);
+      prev = q;
+    }
+  }
+  for (let i = 0; i <= n; i += Math.max(1, Math.floor(n / 4))) {
+    const az = w.azMin + ((w.azMax - w.azMin) * i) / n;
+    v.push(...pos, ...ray(az, w.elMin), ...pos, ...ray(az, w.elMax), ...ray(az, w.elMin), ...ray(az, w.elMax));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: ok ? 0x5ee08a : 0xff6b6b, transparent: true, opacity: 0.6 }));
+}
 function droneModel() {
   const g = new THREE.Group();
   const m = new THREE.MeshStandardMaterial({ color: 0xb18cff });
@@ -161,16 +194,16 @@ function droneModel() {
   }
   return g;
 }
-function addUnit(id: string, kind: 'ground' | 'drone', dock: number[]) {
-  const obj = kind === 'drone' ? droneModel() : groundModel();
+function addUnit(id: string, kind: 'ground' | 'drone' | 'tls', dock: number[]) {
+  const obj = kind === 'drone' ? droneModel() : kind === 'tls' ? tlsModel() : groundModel();
   obj.position.set(dock[0], dock[1], kind === 'drone' ? dock[2] + 0.3 : 0);
   dynamic.add(obj);
-  const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: kind === 'drone' ? 0xb18cff : 0xf2a541, transparent: true, opacity: 0.55 }));
+  const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: kind === 'drone' ? 0xb18cff : kind === 'tls' ? 0x5ee08a : 0xf2a541, transparent: true, opacity: 0.55 }));
   pathsGroup.add(pathLine);
   units.set(id, { id, kind, obj, path: [obj.position.x, obj.position.y, obj.position.z + 0.05], pathLine, move: null, status: 'docked', captures: 0 });
 }
 function extendPath(u: UnitViz, p: number[]) {
-  u.path.push(p[0], p[1], (u.kind === 'ground' ? 0.05 : p[2]));
+  u.path.push(p[0], p[1], (u.kind === 'drone' ? p[2] : 0.05));
   u.pathLine.geometry.dispose();
   u.pathLine.geometry = new THREE.BufferGeometry();
   u.pathLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(u.path, 3));
@@ -209,6 +242,7 @@ const at = (e: MissionEvent) => {
     case 'points': return e.t;
     case 'move': return e.t0;
     case 'capture': return e.t;
+    case 'tlsscan': return e.t0;
     case 'swap': return e.t;
     case 'collision': return e.ev.t;
     case 'progress': return e.simT;
@@ -264,6 +298,21 @@ function apply(e: Ev) {
       liveFrusta.push({ obj: f, until: e.t + 20 });
       break;
     }
+    case 'tlsscan': {
+      const u = units.get(e.unit);
+      if (u) {
+        u.move = null;
+        u.obj.position.set(e.pos[0], e.pos[1], 0);
+        extendPath(u, e.pos);
+        u.captures++;
+        u.status = e.ok ? `laser scan (${(e.points / 1e6).toFixed(1)} M pts)` : 'registration failed';
+      }
+      captures++;
+      const f = tlsWedge(e.pos, e.win, e.ok);
+      frustGroup.add(f);
+      liveFrusta.push({ obj: f, until: e.t1 + 30 });
+      break;
+    }
     case 'swap': { const u = units.get(e.unit); if (u) u.status = 'battery swap'; break; }
     case 'collision': {
       collisionsN++;
@@ -288,7 +337,7 @@ function animateUnits() {
     while (i < seg.length - 1 && s > seg[i]) { s -= seg[i]; i++; }
     const a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)], t = seg[i] ? s / seg[i] : 1;
     u.obj.position.set(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, u.kind === 'drone' ? a[2] + (b[2] - a[2]) * t : 0);
-    if (u.kind === 'ground' && seg[i]) u.obj.rotation.z = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    if (u.kind !== 'drone' && seg[i]) u.obj.rotation.z = Math.atan2(b[1] - a[1], b[0] - a[0]);
   }
 }
 const fmt = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;

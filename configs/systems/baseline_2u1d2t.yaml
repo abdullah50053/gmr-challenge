@@ -1,0 +1,32 @@
+name: baseline_2u1d2t
+description: "baseline_2u1d + 2 stop-and-go TLS units (MiR250 + LIFTKIT + FARO Focus Premium Max, pose from surveyed targets) for bulk surface coverage; the arm and drone units fill gaps. 20 perception sensors."
+sensors:
+  - { id: fx_w_s, sensor: livox_mid360, mount: { type: fixed, position: [-38.3, -18, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_w_n, sensor: livox_mid360, mount: { type: fixed, position: [-38.3, 18, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_e_s, sensor: livox_mid360, mount: { type: fixed, position: [38.3, -18, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_e_n, sensor: livox_mid360, mount: { type: fixed, position: [38.3, 18, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_s, sensor: livox_mid360, mount: { type: fixed, position: [0, -34.3, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_n, sensor: livox_mid360, mount: { type: fixed, position: [0, 34.3, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_rw_s, sensor: livox_mid360, mount: { type: fixed, position: [0, -34.8, 19.2], rpy_deg: [180, 0, 0] } }
+  - { id: fx_rw_n, sensor: livox_mid360, mount: { type: fixed, position: [0, 34.8, 19.2], rpy_deg: [180, 0, 0] } }
+  - { id: u1_zivid, sensor: zivid2plus_lr110, mount: { type: platform, unit: u1, link: tool0 } }
+  - { id: u1_posecam, sensor: flir_bfs_pose_cam, mount: { type: platform, unit: u1, link: tool0_back } }
+  - { id: u1_lidar, sensor: livox_mid360, mount: { type: platform, unit: u1, link: mast_top } }
+  - { id: u2_zivid, sensor: zivid2plus_lr110, mount: { type: platform, unit: u2, link: tool0 } }
+  - { id: u2_posecam, sensor: flir_bfs_pose_cam, mount: { type: platform, unit: u2, link: tool0_back } }
+  - { id: u2_lidar, sensor: livox_mid360, mount: { type: platform, unit: u2, link: mast_top } }
+  - { id: d1_zivid, sensor: zivid2plus_lr110, mount: { type: platform, unit: d1, link: gimbal } }
+  - { id: d1_posecam, sensor: flir_bfs_pose_cam, mount: { type: platform, unit: d1, link: gimbal_back } }
+  - { id: d1_zivid_top, sensor: zivid2plus_lr110, mount: { type: platform, unit: d1, link: gimbal_top } }
+  - { id: d1_posecam_top, sensor: flir_bfs_pose_cam, mount: { type: platform, unit: d1, link: gimbal_top_back } }
+  - { id: t1_tls, sensor: faro_focus_premium_max, mount: { type: platform, unit: t1, link: lift_top } }
+  - { id: t2_tls, sensor: faro_focus_premium_max, mount: { type: platform, unit: t2, link: lift_top } }
+units:
+  - { id: u1, platforms: [mir250, ewellix_liftkit, ur10e], dock: [-38.8, 0, 0] }
+  - { id: u2, platforms: [mir250, ewellix_liftkit, ur10e], dock: [38.8, 0, 0] }
+  - { id: t1, platforms: [mir250, ewellix_liftkit], dock: [-15, 34.6, 0] }
+  - { id: t2, platforms: [mir250, ewellix_liftkit], dock: [15, -34.6, 0] }
+  - { id: d1, platforms: [dji_m350, drone_swap_station], dock: [-10, -34.6, 0] }
+fiducials:
+  - { fiducial: floor_target, positions: [] }
+  - { fiducial: wall_target, positions: [] }
