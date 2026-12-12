@@ -41,7 +41,7 @@ export function runSystem(hangar: TriMesh, object: TriMesh, sys: SystemSpec, cat
   const truth = new TruthScene(hangar, object); // TRUTH: object mesh lives only here
   const hangarBVH = buildHangarBVH(hangar); // PIPELINE: hangar map only
   const fusion = new PointFusion(sys.output.target_spacing_m);
-  const crop = new HangarCrop(hangarBVH);
+  const crop = new HangarCrop(hangarBVH, hangar);
   const log: Record<string, any> = { system: sys.name, seed: opt.seed, sensors: [] as any[], truth: { poses: [] as any[] } };
   let simTime = 0;
 

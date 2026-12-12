@@ -54,7 +54,7 @@ export class PointFusion {
   }
 
   /** Insert world points (xyz interleaved) with one expected noise sigma per point (or one for all). */
-  insert(xyz: Float32Array, sigma: Float32Array | number) {
+  insert(xyz: Float32Array, sigma: Float32Array | number, improved?: Uint8Array) {
     const n = this.n, cs = this.cell;
     for (let i = 0; i < xyz.length / 3; i++) {
       const x = xyz[i * 3], y = xyz[i * 3 + 1], z = xyz[i * 3 + 2];
@@ -77,12 +77,16 @@ export class PointFusion {
           tile.vals[h] = (ox | (oy << 8) | (oz << 16) | (((q << 4) | 1) << 24)) >>> 0;
           tile.size++;
           this.count++;
+          if (improved) improved[i] = 1;
           break;
         }
         if (k === key) {
           const v = tile.vals[h];
           const oq = v >>> 28, cnt = (v >>> 24) & 15;
-          if (q < oq) tile.vals[h] = (ox | (oy << 8) | (oz << 16) | (((q << 4) | 1) << 24)) >>> 0;
+          if (q < oq) {
+            tile.vals[h] = (ox | (oy << 8) | (oz << 16) | (((q << 4) | 1) << 24)) >>> 0;
+            if (improved) improved[i] = 1;
+          }
           else if (q === oq && cnt < 15) {
             const nx = Math.round(((v & 255) * cnt + ox) / (cnt + 1));
             const ny = Math.round((((v >>> 8) & 255) * cnt + oy) / (cnt + 1));

@@ -1,0 +1,490 @@
+/**
+ * EXECUTOR: full autonomous mission with fixed sensors and mobile precision units.
+ *
+ * Timeline:
+ *  1. Fixed perimeter lidars and each unit's mast lidar scan (search + coarse map).
+ *  2. The pipeline detects the object, builds the occupancy map and the surfel model.
+ *  3. Each unit repeatedly asks the NBV planner for views, drives (A* over known-free floor),
+ *     raises the lift, moves the arm, and captures with the Zivid while the back-facing pose
+ *     camera reads fiducials. The pipeline solves PnP for the capture pose and fuses the points.
+ *  4. Stop when no reachable view adds coverage (or the time budget ends).
+ *
+ * Truth/pipeline boundary: true robot poses live here and in truth/; the pipeline only gets
+ * Scans, fiducial pixel observations, surveyed target positions and its own pose estimates.
+ */
+import type { TriMesh } from '../common/stl.js';
+import type { SystemSpec, SensorSpec } from '../hw/schema.js';
+import type { Catalog } from '../hw/validate.js';
+import { TruthScene, LABEL_OBJECT } from '../truth/scene.js';
+import { measure } from '../truth/measure.js';
+import { observeTargets } from '../truth/fiducialObs.js';
+import { checkUnit, type CollisionEvent } from '../truth/collision.js';
+import { generateRays, rangeSigma } from '../common/sensors.js';
+import { poseFromXYZRPY, perturb, compose, invert, lookAlong, transformPoint, type Pose } from '../common/pose.js';
+import { Rng } from '../common/rng.js';
+import type { Scan } from '../common/scan.js';
+import { hangarTargetLayout, cameraModel, type Target } from '../common/fiducials.js';
+import { PointFusion, qualityClass } from '../pipeline/fusion.js';
+import { HangarCrop } from '../pipeline/crop.js';
+import { buildHangarBVH } from '../pipeline/hangarMap.js';
+import { OccupancyGrid } from '../pipeline/occupancy.js';
+import { SurfelMap } from '../pipeline/surfels.js';
+import { detectObjects, type ROI } from '../pipeline/detect.js';
+import { NavGrid, pathLength } from '../pipeline/nav.js';
+import { ViewPlanner, type PlannedView } from '../pipeline/planner.js';
+import { solvePnP } from '../pipeline/pnp.js';
+import { floorCorrection } from '../pipeline/floorPlane.js';
+import { scanToPoints } from '../common/scan.js';
+import { MIR_UR10E_UNIT, shoulderZRange, armMoveTime } from '../hw/unitModel.js';
+
+const D2R = Math.PI / 180;
+
+export interface MissionOptions {
+  seed: number;
+  fixedDwell_s: number;
+  maxSimTime_s: number;
+  maxWall_s: number;
+  viewsPerRound: number;
+  zividDecimate: number;
+  targetLayout: Parameters<typeof hangarTargetLayout>[0];
+  log?: (m: string) => void;
+}
+
+interface UnitState {
+  id: string;
+  dock: [number, number, number];
+  zivid: { inst: string; spec: SensorSpec };
+  poseCam: { inst: string; spec: SensorSpec } | null;
+  lidar: { inst: string; spec: SensorSpec } | null;
+  trueBase: [number, number, number];
+  estBase: [number, number, number];
+  stroke: number;
+  sensorEst: [number, number, number];
+  clock: number;
+  done: boolean;
+  idleRounds: number;
+  extrinsicTrue: Pose; // pose camera in the Zivid frame
+  extrinsicCal: Pose; // calibrated estimate of it (hand-eye calibration error)
+  armErr: Pose; // per-unit residual kinematic calibration error
+  captures: number;
+  pnpFails: number;
+  traj: any[];
+}
+
+export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, cat: Catalog, opt: MissionOptions) {
+  const say = opt.log ?? (() => {});
+  const wall0 = performance.now();
+  const rng = new Rng(opt.seed);
+  const truth = new TruthScene(hangar, object); // TRUTH
+  const truthTargets = [
+    { name: 'object', bvh: truth.object! },
+    { name: 'hangar', bvh: truth.hangar },
+  ];
+  // ---------------- pipeline state ----------------
+  const hangarBVH = buildHangarBVH(hangar);
+  const crop = new HangarCrop(hangarBVH, hangar);
+  const fusion = new PointFusion(sys.output.target_spacing_m);
+  const occ = new OccupancyGrid(0.15);
+  const surf = new SurfelMap(0.1);
+  const lidarPts: number[] = []; // object-candidate lidar points for detection
+  const g = MIR_UR10E_UNIT;
+  const collisions: CollisionEvent[] = [];
+  const stats = { lidarPts: 0, precisePts: 0, captures: 0 };
+  const log: Record<string, any> = { system: sys.name, seed: opt.seed, units: [] as any[], fixed: [] as any[], truth: { note: 'true poses for scoring/visualisation only' } };
+
+  // fiducials: true positions (truth) and the SURVEYED positions the pipeline uses
+  const targetsTrue = hangarTargetLayout(opt.targetLayout);
+  const srng = rng.fork(99);
+  const survey = new Map<number, Target>(targetsTrue.map((t) => [t.id, { ...t, center: [t.center[0] + srng.gauss(0.0005), t.center[1] + srng.gauss(0.0005), t.center[2] + srng.gauss(0.0005)] as [number, number, number] }]));
+
+  // ---------- shared measurement -> pipeline path ----------
+  let roiGate: { min: number[]; max: number[] } | null = null;
+  function ingest(scan: Scan, spec: SensorSpec, estPose: Pose, poseSigmaT: number, poseSigmaR: number, opts: { precise: boolean; occStride: number; t: number }) {
+    let floorInfo: any = null;
+    if (opts.precise) {
+      const fc = floorCorrection(scanToPoints(scan, estPose));
+      if (fc) {
+        estPose = fc.pose(estPose);
+        floorInfo = { n: fc.n, rms_mm: +fc.rmsMm.toFixed(2) };
+      }
+    }
+    const o: [number, number, number] = [estPose.t[0], estPose.t[1], estPose.t[2]];
+    const R = estPose.R;
+    const keep: number[] = [];
+    const sig: number[] = [];
+    const n = scan.count;
+    for (let i = 0; i < n; i++) {
+      const r = scan.ranges[i];
+      const dx = scan.dirs[i * 3], dy = scan.dirs[i * 3 + 1], dz = scan.dirs[i * 3 + 2];
+      const wx = R[0] * dx + R[1] * dy + R[2] * dz, wy = R[3] * dx + R[4] * dy + R[5] * dz, wz = R[6] * dx + R[7] * dy + R[8] * dz;
+      if (Number.isNaN(r)) {
+        // no return: free space over a conservative distance (all surfaces are matte per the brief)
+        if (i % opts.occStride === 0) {
+          let L = Math.min(spec.range_m.max * 0.4, 15);
+          // A downward ray with no return that would meet the KNOWN floor plane at grazing
+          // incidence: the floor itself was too oblique to return, and anything standing in the
+          // way (matte surfaces, per the brief) would have. Free space extends to just short of the floor.
+          if (wz < -1e-3) {
+            const tf = -o[2] / wz;
+            if (tf < spec.range_m.max && -wz < Math.cos((spec.noise.max_incidence_deg - 12) * D2R)) L = Math.max(L, tf - 0.4);
+          }
+          occ.integrateRay(o[0], o[1], o[2], o[0] + wx * L, o[1] + wy * L, o[2] + wz * L, false);
+        }
+        continue;
+      }
+      const px = o[0] + wx * r, py = o[1] + wy * r, pz = o[2] + wz * r;
+      if (i % opts.occStride === 0) occ.integrateRay(o[0], o[1], o[2], px, py, pz, true);
+      const s = Math.hypot(rangeSigma(spec, r), poseSigmaT + poseSigmaR * r);
+      if (opts.precise) {
+        // tight floor removal after floor-plane registration; elsewhere the plain hangar crop
+        if (pz < (floorInfo ? 0.003 : 0.006)) continue;
+        if (roiGate && (px < roiGate.min[0] || py < roiGate.min[1] || pz > roiGate.max[2] || px > roiGate.max[0] || py > roiGate.max[1])) continue;
+      }
+      if (!crop.keep(px, py, pz, s > 0.005 ? s * 1.5 : s)) continue;
+      keep.push(px, py, pz);
+      sig.push(s);
+    }
+    const xyz = new Float32Array(keep);
+    const sg = new Float32Array(sig);
+    const improved = new Uint8Array(sg.length);
+    fusion.insert(xyz, sg, improved);
+    const perSurfel = new Map<number, number>();
+    for (let i = 0; i < sg.length; i++) {
+      const precise = opts.precise && sg[i] <= 0.002 && improved[i] === 1;
+      if (xyz[i * 3 + 2] < 0.02) continue; // floor band: not a planning target
+      const id = surf.add(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2], o[0], o[1], o[2], precise);
+      if (opts.precise) perSurfel.set(id, (perSurfel.get(id) ?? 0) + 1);
+      else if (sg[i] > 0.005) lidarPts.push(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2]);
+    }
+
+    if (opts.precise) stats.precisePts += sg.length;
+    else stats.lidarPts += sg.length;
+    lastFloor = floorInfo;
+    return sg.length;
+  }
+  let lastFloor: any = null;
+
+  // ---------------- 1. fixed sensors ----------------
+  for (const inst of sys.sensors) {
+    if (inst.mount.type !== 'fixed') continue;
+    const spec = cat.sensors.get(inst.sensor)!;
+    const [x, y, z] = inst.mount.position;
+    const [r, p, yw] = inst.mount.rpy_deg;
+    const truePose = poseFromXYZRPY(x, y, z, r * D2R, p * D2R, yw * D2R);
+    const estPose = perturb(truePose, [rng.gauss(0.005 * D2R), rng.gauss(0.005 * D2R), rng.gauss(0.005 * D2R)], [rng.gauss(0.001), rng.gauss(0.001), rng.gauss(0.001)]);
+    const rays = generateRays(spec, { dwell_s: opt.fixedDwell_s }, rng.fork(1));
+    const { scan } = measure(truth, spec, inst.id, truePose, rays, 0, rng.fork(2));
+    const kept = ingest(scan, spec, estPose, 0.001, 0.005 * D2R, { precise: false, occStride: 2, t: 0 });
+    log.fixed.push({ id: inst.id, product: spec.id, rays: rays.count, kept, pose: { R: [...truePose.R], t: [...truePose.t] } });
+  }
+
+  // ---------------- units ----------------
+  const units: UnitState[] = sys.units.map((u, ui) => {
+    const mine = sys.sensors.filter((s) => s.mount.type === 'platform' && s.mount.unit === u.id);
+    const find = (link: string) => {
+      const s = mine.find((m) => m.mount.type === 'platform' && m.mount.link === link);
+      return s ? { inst: s.id, spec: cat.sensors.get(s.sensor)! } : null;
+    };
+    const zivid = find('tool0');
+    if (!zivid) throw new Error(`unit ${u.id} has no scanner on tool0`);
+    const ext = lookAlong([-0.08, 0, 0.07], [-1, 0, -1.2]);
+    const ur = rng.fork(7 + ui);
+    return {
+      id: u.id,
+      dock: u.dock,
+      zivid,
+      poseCam: find('tool0_back'),
+      lidar: find('mast_top'),
+      trueBase: [u.dock[0], u.dock[1], u.dock[2]],
+      estBase: [u.dock[0], u.dock[1], u.dock[2]],
+      stroke: 0,
+      sensorEst: [u.dock[0], u.dock[1], 1.9],
+      clock: opt.fixedDwell_s,
+      done: false,
+      idleRounds: 0,
+      extrinsicTrue: ext,
+      extrinsicCal: perturb(ext, [ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R)], [ur.gauss(0.0001), ur.gauss(0.0001), ur.gauss(0.0001)]),
+      armErr: perturb(poseFromXYZRPY(0, 0, 0), [ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R)], [ur.gauss(0.0003), ur.gauss(0.0003), ur.gauss(0.0003)]),
+      captures: 0,
+      pnpFails: 0,
+      traj: [],
+    };
+  });
+
+  /** The robot body occupies space, so that space is free (the robot knows its own footprint). */
+  function carveFootprint(x: number, y: number) {
+    const r = g.radius + 0.1;
+    for (let z = 0.16; z <= g.stowedHeight + 0.1; z += occ.res)
+      for (let dx = -r; dx <= r; dx += occ.res * 0.5)
+        for (let dy = -r; dy <= r; dy += occ.res * 0.5) {
+          if (dx * dx + dy * dy > r * r) continue;
+          const i = occ.ix(x + dx), j = occ.iy(y + dy), k = occ.iz(z);
+          if (!occ.inside(i, j, k)) continue;
+          const c = occ.idx(i, j, k);
+          occ.hits[c] = 0;
+          occ.miss[c] = Math.max(occ.miss[c], 10);
+        }
+  }
+
+  function mastLidarScan(u: UnitState, dwell: number) {
+    if (!u.lidar) return;
+    const mastZ = g.deckZ + g.liftBaseZ + u.stroke + 0.25;
+    const tb = u.trueBase, eb = u.estBase;
+    const truePose = poseFromXYZRPY(tb[0], tb[1], mastZ, Math.PI, 0, tb[2]); // mounted inverted: looks down/around
+    const estPose = poseFromXYZRPY(eb[0], eb[1], mastZ, Math.PI, 0, eb[2]);
+    const rays = generateRays(u.lidar.spec, { dwell_s: dwell }, rng.fork(11));
+    const { scan } = measure(truth, u.lidar.spec, u.lidar.inst, truePose, rays, u.clock, rng.fork(12));
+    ingest(scan, u.lidar.spec, estPose, 0.015, 0.2 * D2R, { precise: false, occStride: 2, t: u.clock });
+  }
+
+  for (const u of units) {
+    carveFootprint(u.dock[0], u.dock[1]);
+    mastLidarScan(u, 1.0);
+  }
+
+  // ---------------- 2. detection ----------------
+  const rois: ROI[] = detectObjects(new Float32Array(lidarPts));
+  if (rois[0]) roiGate = { min: rois[0].min.map((v) => v - 1.5), max: rois[0].max.map((v) => v + 1.5) };
+  log.rois = rois.slice(0, 5);
+  say(`detection: ${rois.length} ROI(s); largest ${rois[0] ? `${rois[0].points} pts, ${rois[0].min.map((v) => v.toFixed(1))} .. ${rois[0].max.map((v) => v.toFixed(1))}` : 'none'}`);
+  const nav = new NavGrid(occ, g.radius, 0.2, g.stowedHeight);
+  if (process.env.DEBUG_NAV) {
+    for (const u of units) {
+      const tr = [-3, -1.5, 0, 1.5, 3].map((dx) => [-3, -1.5, 0, 1.5, 3].map((dy) => (nav.traversable(u.dock[0] + dx, u.dock[1] + dy) ? '#' : '.')).join('')).join('|');
+      const p = nav.path([u.dock[0], u.dock[1]], [0, 0]);
+      if (u === units[0]) {
+        const rows: string[] = [];
+        for (let y = 35; y >= -35; y -= 2) {
+          let r = '';
+          for (let x = -39.5; x <= 39.5; x += 1) {
+            const k1 = occ.iz(0.5), st = occ.state(occ.ix(x), occ.iy(y), k1);
+            r += nav.traversable(x, y) ? '#' : st === 0 ? '?' : st === 2 ? 'X' : '.';
+          }
+          rows.push(r);
+        }
+        say('trav map (# traversable, . free-but-near-obstacle/unknown column, ? unknown@0.5m, X occ@0.5m):\n' + rows.join('\n'));
+      }
+      if (u === units[0]) for (const [x, y] of [[0, 0], [-5, 3], [10, -8]]) {
+        const col: string[] = [];
+        for (let k = 0; k <= 13; k++) { const c = occ.idx(occ.ix(x), occ.iy(y), k); col.push(`${occ.hits[c]}/${occ.miss[c]}`); }
+        say(`column (${x},${y}) hits/miss k0..13: ${col.join(' ')}`);
+      }
+      say(`nav debug ${u.id} dock ${u.dock} trav5x5 ${tr} path-to-centre ${p ? p.length + ' wps' : 'NONE'}`);
+    }
+  }
+  const zSpec = units[0]?.zivid.spec;
+  if (!units.length || !zSpec || zSpec.pattern.type !== 'pinhole') {
+    return finish();
+  }
+  const planner = new ViewPlanner(occ, surf, nav, g, {
+    standoff: zSpec.range_m.min + (zSpec.range_m.max - zSpec.range_m.min) * 0.45,
+    rMin: zSpec.range_m.min,
+    rMax: zSpec.range_m.max,
+    hfovDeg: zSpec.pattern.h_fov_deg,
+    vfovDeg: zSpec.pattern.v_fov_deg,
+    maxIncidenceDeg: Math.min(70, zSpec.noise.max_incidence_deg),
+    captureS: zSpec.pattern.capture_s,
+  }, { coverCells: 250, maxLooks: 3, seeds: 500, minGain: 2, maxSensorZ: 3.2, headClearance: 0.2 });
+
+  // region partition: split the ROI along its longer horizontal axis, one slab per unit
+  const roi = rois[0];
+  const regions = units.map((_, i) => {
+    if (!roi) return undefined;
+    const ax = roi.max[0] - roi.min[0] >= roi.max[1] - roi.min[1] ? 0 : 1;
+    const lo = roi.min[ax] + ((roi.max[ax] - roi.min[ax]) * i) / units.length - 0.3;
+    const hi = roi.min[ax] + ((roi.max[ax] - roi.min[ax]) * (i + 1)) / units.length + 0.3;
+    return (x: number, y: number) => {
+      const v = ax === 0 ? x : y;
+      return v >= lo && v <= hi;
+    };
+  });
+  // assign units to the nearest slab
+  if (roi) {
+    const ax = roi.max[0] - roi.min[0] >= roi.max[1] - roi.min[1] ? 0 : 1;
+    units.sort((a, b) => a.dock[ax] - b.dock[ax]);
+  }
+
+  const cam = units[0].poseCam ? cameraModel(units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.width_px : 4096, units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.height_px : 3000, units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.h_fov_deg : 98) : null;
+  const reserved = new Set<number>();
+
+  // ---------------- 3. mission loop ----------------
+  let rounds = 0;
+  while (units.some((u) => !u.done)) {
+    if ((performance.now() - wall0) / 1000 > opt.maxWall_s) {
+      say('wall-time budget reached');
+      break;
+    }
+    const u = units.filter((x) => !x.done).sort((a, b) => a.clock - b.clock)[0];
+    if (u.clock > opt.maxSimTime_s) {
+      u.done = true;
+      continue;
+    }
+    nav.rebuild();
+    const ui = units.indexOf(u);
+    const views = planner.plan({ base: u.estBase, sensor: u.sensorEst, stroke: u.stroke }, opt.viewsPerRound, regions[ui], rng.fork(100 + rounds), reserved);
+    rounds++;
+    if (process.env.DEBUG_NAV) say(`round ${rounds} ${u.id} t=${u.clock.toFixed(0)} views ${views.length} region ${regions[ui] ? 'own' : 'any'} uncovered ${planner.uncovered(regions[ui]).length}`);
+    if (!views.length) {
+      // nothing left in my region: help anywhere once, then stop
+      if (regions[ui] && u.idleRounds === 0) regions[ui] = undefined;
+      else u.done = true;
+      u.idleRounds++;
+      continue;
+    }
+    let executed = 0;
+    for (const v of views) {
+      if (executeView(u, v)) executed++;
+    }
+    if (!executed) {
+      u.idleRounds++;
+      if (u.idleRounds > 3) u.done = true;
+    }
+  }
+  return finish();
+
+  // ---------------------------------------------------------------------------
+  function executeView(u: UnitState, v: PlannedView): boolean {
+    // drive
+    const moved = Math.hypot(v.base[0] - u.estBase[0], v.base[1] - u.estBase[1]) > 0.05;
+    if (moved) {
+      const path = nav.path([u.estBase[0], u.estBase[1]], [v.base[0], v.base[1]]);
+      if (!path) {
+        if (process.env.DEBUG_NAV) say(`  ${u.id}: no path ${u.estBase.map((x) => x.toFixed(1))} -> ${v.base.map((x) => x.toFixed(1))} (goal trav ${nav.traversable(v.base[0], v.base[1])})`);
+        surf.looks[v.seed] = Math.max(surf.looks[v.seed], 3);
+        return false;
+      }
+      const L = pathLength(path);
+      // drive; every 4 m the mast lidar re-scans and the remaining path is re-checked
+      const stowZ = shoulderZRange(g)[0];
+      let blockedAt = -1;
+      for (let s = 0; s <= L; s += 0.4) {
+        const p = pointAlong(path, s);
+        const ev = checkUnit({ unit: u.id, base: [p[0], p[1], v.base[2]], footprint: g.footprint, liftTopZ: stowZ, shoulder: [p[0], p[1], stowZ], sensor: [p[0], p[1], stowZ + 0.35] }, u.clock + s / g.speed, truthTargets);
+        if (ev.length) collisions.push(...ev);
+        if (s > 0 && Math.abs((s % 4) - 0) < 0.2) {
+          u.trueBase = [p[0], p[1], v.base[2]];
+          u.estBase = [p[0], p[1], v.base[2]];
+          mastLidarScan(u, 0.2);
+          let ok = true;
+          for (let s2 = s + 0.4; s2 <= Math.min(L, s + 6); s2 += 0.4) {
+            const q = pointAlong(path, s2);
+            if (!nav.columnClear(q[0], q[1])) ok = false;
+          }
+          if (!ok) {
+            blockedAt = s;
+            break;
+          }
+        }
+      }
+      if (blockedAt >= 0) {
+        // stop where we are; the next planning round sees the new obstacle
+        const p = pointAlong(path, blockedAt);
+        u.clock += blockedAt / g.speed + 2;
+        u.estBase = [p[0], p[1], v.base[2]];
+        u.trueBase = [p[0] + rng.gauss(0.015), p[1] + rng.gauss(0.015), v.base[2]];
+        nav.rebuild();
+        return false;
+      }
+      u.clock += L / g.speed + 3; // drive + settle
+      u.estBase = [v.base[0], v.base[1], v.base[2]];
+      // where the robot really is: localisation error at the stop
+      u.trueBase = [v.base[0] + rng.gauss(0.015), v.base[1] + rng.gauss(0.015), v.base[2] + rng.gauss(0.2 * D2R)];
+      u.traj.push({ t: u.clock, base: u.trueBase, est: u.estBase, path });
+      carveFootprint(u.estBase[0], u.estBase[1]);
+      mastLidarScan(u, 0.5);
+    }
+    // lift + arm
+    const liftT = Math.abs(v.stroke - u.stroke) / g.liftSpeed;
+    u.stroke = v.stroke;
+    const sp = v.sensorPose.t;
+    const armT = armMoveTime(Math.hypot(sp[0] - u.sensorEst[0], sp[1] - u.sensorEst[1], sp[2] - u.sensorEst[2]), 1.0);
+    u.clock += Math.max(liftT, armT);
+    // commanded sensor pose relative to the (estimated) base; the true pose follows the true base
+    const estBaseP = poseFromXYZRPY(u.estBase[0], u.estBase[1], 0, 0, 0, u.estBase[2]);
+    const trueBaseP = poseFromXYZRPY(u.trueBase[0], u.trueBase[1], 0, 0, 0, u.trueBase[2]);
+    const rel = compose(invert(estBaseP), v.sensorPose);
+    const trueSensor = compose(compose(trueBaseP, u.armErr), rel);
+    const odomSensor = v.sensorPose;
+    const ev = checkUnit({ unit: u.id, base: u.trueBase, footprint: g.footprint, liftTopZ: v.shoulder[2], shoulder: [trueSensor.t[0] - (sp[0] - v.shoulder[0]), trueSensor.t[1] - (sp[1] - v.shoulder[1]), v.shoulder[2]], sensor: [trueSensor.t[0], trueSensor.t[1], trueSensor.t[2]] }, u.clock, truthTargets);
+    if (ev.length) collisions.push(...ev);
+    // capture: Zivid + pose camera at the same instant
+    const rays = generateRays(u.zivid.spec, { decimate: opt.zividDecimate }, rng.fork(200 + stats.captures));
+    const { scan, truthLabels } = measure(truth, u.zivid.spec, u.zivid.inst, trueSensor, rays, u.clock, rng.fork(300 + stats.captures));
+    let est = odomSensor, sT = 0.02, sR = 0.2 * D2R, pnpOk = false, pnpInfo: any = null;
+    if (u.poseCam && cam) {
+      const camTrue = compose(trueSensor, u.extrinsicTrue);
+      const obs = observeTargets(truth, cam, camTrue, targetsTrue, 0.3, 12, 45, rng.fork(400 + stats.captures));
+      const r = solvePnP(cam, survey, obs, compose(odomSensor, u.extrinsicCal), 0.3);
+      if (r && r.nTargets >= 3) {
+        est = compose(r.pose, invert(u.extrinsicCal));
+        sT = Math.sqrt((r.cov[21] + r.cov[28] + r.cov[35]) / 3) + 0.0002;
+        sR = Math.sqrt((r.cov[0] + r.cov[7] + r.cov[14]) / 3) + 0.01 * D2R;
+        pnpOk = true;
+        pnpInfo = { n: r.nObs, targets: r.nTargets, rms: +r.rmsPx.toFixed(2) };
+      } else u.pnpFails++;
+    }
+    u.clock += u.zivid.spec.pattern.type === 'pinhole' ? u.zivid.spec.pattern.capture_s : 0.6;
+    let added = 0;
+    if (pnpOk || !u.poseCam) added = ingest(scan, u.zivid.spec, est, sT, sR, { precise: true, occStride: 37, t: u.clock });
+    else {
+      // no trustworthy pose: use the capture only to update free space; do not retry the same surfels forever
+      for (const id of v.predicted) surf.looks[id]++;
+      lastFloor = null;
+    }
+    // every surfel this view was meant to see counts one look, whether or not it actually returned
+    // points (occluded, too oblique...), so no surfel can trap the planner in endless retries
+    if (pnpOk || !u.poseCam) for (const id of v.predicted) surf.looks[id]++;
+    for (const id of v.predicted) reserved.delete(id);
+    u.sensorEst = [sp[0], sp[1], sp[2]];
+    u.captures++;
+    stats.captures++;
+    let objHits = 0;
+    for (let i = 0; i < truthLabels.length; i++) if (truthLabels[i] === LABEL_OBJECT) objHits++;
+    // true pose error of the estimate at 1.1 m in front of the sensor (truth-side diagnostic for the log only)
+    const estUsed = lastFloor ? floorCorrection(scanToPoints(scan, est))!.pose(est) : est;
+    const probe = transformPoint(trueSensor, 1.1, 0, 0), probeEst = transformPoint(estUsed, 1.1, 0, 0);
+    const poseErrMm = Math.hypot(probe[0] - probeEst[0], probe[1] - probeEst[1], probe[2] - probeEst[2]) * 1000;
+    u.traj.push({ t: u.clock, capture: true, sensor_true: { R: [...trueSensor.R], t: [...trueSensor.t] }, stroke: v.stroke, gain: v.gain, added, objHits, pnp: pnpOk ? pnpInfo : null, floor: lastFloor, pose_err_mm: +poseErrMm.toFixed(2) });
+    if (stats.captures % 50 === 0) say(`  capture ${stats.captures}: t=${(u.clock / 60).toFixed(1)} min, fused ${fusion.size} pts, surfels ${surf.n}, wall ${((performance.now() - wall0) / 1000).toFixed(0)} s`);
+    return true;
+  }
+
+  function finish() {
+    const simTime = Math.max(opt.fixedDwell_s, ...units.map((u) => u.clock));
+    for (const u of units) {
+      const caps = u.traj.filter((t) => t.capture);
+      const errs = caps.map((c) => c.pose_err_mm).sort((a: number, b: number) => a - b);
+      log.units.push({ id: u.id, captures: u.captures, pnp_fails: u.pnpFails, clock_s: u.clock, pose_err_mm_median: errs[Math.floor(errs.length / 2)] ?? null, pose_err_mm_p90: errs[Math.floor(errs.length * 0.9)] ?? null, traj: u.traj });
+    }
+    log.collisions = collisions;
+    log.sim_time_s = simTime;
+    log.stats = { ...stats, fused: fusion.size, surfels: surf.n };
+    // output filter: drop coarse lidar points where precise coverage exists
+    const lidarClass = qualityClass(0.005);
+    // drop a coarse (lidar) point if any precise surface lies within one surfel (10 cm) of it
+    const r = surf.res;
+    const filter = (x: number, y: number, z: number, q: number) => {
+      if (q < lidarClass) return true;
+      for (let dx = -r; dx <= r; dx += r)
+        for (let dy = -r; dy <= r; dy += r)
+          for (let dz = -r; dz <= r; dz += r) {
+            const id = surf.get(x + dx, y + dy, z + dz);
+            if (id >= 0 && surf.precise[id] >= 20) return false;
+          }
+      return true;
+    };
+    return { fusion, filter, simTime_s: simTime, log, collisions };
+  }
+}
+
+function pointAlong(path: [number, number][], s: number): [number, number] {
+  for (let i = 1; i < path.length; i++) {
+    const L = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    if (s <= L) {
+      const t = L > 0 ? s / L : 0;
+      return [path[i - 1][0] + (path[i][0] - path[i - 1][0]) * t, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * t];
+    }
+    s -= L;
+  }
+  return path[path.length - 1];
+}

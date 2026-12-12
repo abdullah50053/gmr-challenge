@@ -1,0 +1,8 @@
+id: wall_target
+make: Printed in house
+model: Coded target panel, 1.0 m, aluminium composite
+kind: coded_target
+size_m: 1.0
+survey_sigma_m: 0.0005
+price: { usd: 60, basis: estimate, source: "ACM panel print cost, to confirm" }
+model_asset: models/target_wall.glb

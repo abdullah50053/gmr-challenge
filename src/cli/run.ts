@@ -11,6 +11,7 @@ import { buildHangarBVH } from '../pipeline/hangarMap.js';
 import { loadAndValidate } from '../executor/loadConfig.js';
 import { runSystem } from '../executor/run.js';
 import { writeFusionPly } from '../executor/writePly.js';
+import { runMission } from '../executor/mission.js';
 
 const { values: a } = parseArgs({
   options: {
@@ -20,7 +21,10 @@ const { values: a } = parseArgs({
     out: { type: 'string', default: 'runs/latest/scan.ply' },
     log: { type: 'string' },
     seed: { type: 'string', default: '1' },
-    dwell: { type: 'string', default: '2' },
+    dwell: { type: 'string', default: '10' },
+    'max-sim': { type: 'string', default: '10800' },
+    'max-wall': { type: 'string', default: '900' },
+    decimate: { type: 'string', default: '6' },
   },
 });
 if (!a.object) {
@@ -33,14 +37,20 @@ const v = loadAndValidate('configs', a.system!, buildHangarBVH(hangar));
 for (const e of v.errors) console.error('CONFIG ERROR', e);
 if (!v.ok || !v.system) process.exit(1);
 const object = parseSTL(readFileSync(a.object)); // handed to the truth side only
-const res = runSystem(hangar, object, v.system, v.catalog, {
-  seed: Number(a.seed),
-  dwell_s: Number(a.dwell),
-  fixedCalib: { t_m: 0.001, r_deg: 0.005 },
-  log: (m) => console.log(m),
-});
+const res = v.system.units.length
+  ? runMission(hangar, object, v.system, v.catalog, {
+      seed: Number(a.seed),
+      fixedDwell_s: Number(a.dwell),
+      maxSimTime_s: Number(a['max-sim']),
+      maxWall_s: Number(a['max-wall']),
+      viewsPerRound: 8,
+      zividDecimate: Number(a.decimate),
+      targetLayout: { floorSpacing: 1.0, floorSize: 0.4, wallSpacing: 6, wallSize: 1.0, roofSpacing: 8, roofSize: 1.2 },
+      log: (m) => console.log(m),
+    })
+  : { ...runSystem(hangar, object, v.system, v.catalog, { seed: Number(a.seed), dwell_s: Number(a.dwell), fixedCalib: { t_m: 0.001, r_deg: 0.005 }, log: (m) => console.log(m) }), filter: undefined };
 mkdirSync(dirname(a.out!), { recursive: true });
-const n = await writeFusionPly(res.fusion, a.out!);
+const n = await writeFusionPly(res.fusion, a.out!, res.filter);
 const logPath = a.log ?? a.out!.replace(/\.ply$/, '') + '.run.json';
 writeFileSync(logPath, JSON.stringify({ ...res.log, output_points: n, wall_time_s: (performance.now() - t0) / 1000 }, null, 1));
 console.log(`wrote ${n} points to ${a.out} (sim time ${res.simTime_s.toFixed(1)} s, wall ${((performance.now() - t0) / 1000).toFixed(1)} s); log ${logPath}`);

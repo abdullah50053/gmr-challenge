@@ -1,12 +1,12 @@
 id: flir_bfs_pose_cam
 make: Teledyne FLIR
-model: Blackfly S BFS-PGE-123S6M-C + 12 mm lens
+model: Blackfly S BFS-PGE-123S6M-C + 6 mm wide-angle lens
 category: pose_camera
 datasheet_url: https://www.flir.com/products/blackfly-s-gige/?model=BFS-PGE-123S6M-C
 verified: false
-spec_notes: "12.3 MP mono (4096 x 3000, 3.45 um pixels), with a 12 mm lens HFOV ~61 deg. Reads coded targets for absolute pose (PnP). Modelled with 0.3 px corner noise."
+spec_notes: "12.3 MP mono (4096 x 3000, 3.45 um pixels), with a ~6 mm C-mount lens HFOV ~98 deg. Mounted on the wrist facing away from the Zivid and tilted down, so it sees floor and wall/roof targets while the Zivid faces the object. Simulation study: median 0.63 mm / p90 1.6 mm sensor-pose point error with 0.4 m floor targets every 1 m. Reads coded targets for absolute pose (PnP). Modelled with 0.3 px corner noise."
 range_m: { min: 0.5, max: 40 }
-pattern: { type: pinhole, h_fov_deg: 61.0, v_fov_deg: 46.6, width_px: 4096, height_px: 3000, capture_s: 0.05 }
+pattern: { type: pinhole, h_fov_deg: 98.0, v_fov_deg: 80.0, width_px: 4096, height_px: 3000, capture_s: 0.05 }
 noise:
   range_sigma: { a: 0, b: 0, c: 0 }
   angular_sigma_deg: 0

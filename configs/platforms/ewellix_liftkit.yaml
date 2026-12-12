@@ -1,0 +1,13 @@
+id: ewellix_liftkit
+make: Ewellix (Schaeffler)
+model: LIFTKIT-UR 900
+type: lift
+datasheet_url: https://www.ewellix.com/en/products/lifting-columns/liftkit
+verified: false
+spec_notes: "Vertical 7th axis for UR cobots, stroke 900 mm, payload ~100 kg, speed ~50 mm/s. Shoulder height on MiR250: 0.98-1.88 m (modelled)."
+mass_kg: 45
+payload_kg: 100
+max_speed_mps: 0.05
+power: { type: wired, supply: "AMR 48 V bus via DC-DC", watts: 300 }
+price: { usd: 15000, low: 10000, high: 20000, basis: estimate, source: "integrator listings, to confirm" }
+model_asset: models/ewellix_liftkit.glb

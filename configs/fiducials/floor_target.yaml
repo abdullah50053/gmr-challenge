@@ -1,0 +1,8 @@
+id: floor_target
+make: Printed in house
+model: Coded target sticker, 0.4 m, floor-grade laminate
+kind: coded_target
+size_m: 0.4
+survey_sigma_m: 0.0005
+price: { usd: 6, basis: estimate, source: "large-format floor graphic print cost per sticker, to confirm" }
+model_asset: models/target_floor.glb
