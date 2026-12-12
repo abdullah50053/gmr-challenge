@@ -52,11 +52,15 @@ Design rules we kept:
 4. **Next-best-view for the precise units.** Targets are uncovered surfels and frontier cells. Candidate
    views are reachable (lift + arm inverse kinematics, or a drone hover point), collision-free in the
    occupancy map, and predicted to see at least 6 targets for the pose camera. Views are picked by gain per
-   second; the surfaces the laser scanners will cover are reserved for them.
+   second; the surfaces the laser scanners will cover are reserved for them. The underbody crawler plans
+   the same way, restricted to down-facing surfaces: its scanner sits at a fixed 0.4 m on the pan-tilt, so
+   views are generated at that height, need a traversable cell in its own low navigation grid, and need a
+   body heading from which both body cameras are predicted to see wall targets.
 5. **Pose estimation.** No ground-truth poses are used. Laser scanner: SE(3) Gauss-Newton target
    registration with outlier rejection. Arm and drone: PnP on the pose camera's target corners, accepted only
-   if ≥6 targets, sub-pixel residuals and predicted error < 2.5 mm; then floor-plane refinement. Scans with a
-   rejected pose are not fused.
+   if ≥6 targets, sub-pixel residuals and predicted error < 2.5 mm; then floor-plane refinement. Crawler:
+   one rigid-rig PnP over both body cameras gives the body pose; the scanner pose adds the pan-tilt angles.
+   Scans with a rejected pose are not fused.
 6. **Fusion and output.** A 4 mm hash grid keeps the lowest-noise point per cell. Lidar points are dropped
    wherever precise points exist; hangar points are cropped. Output: binary PLY, `float x y z`, hangar frame.
 7. **Stop.** When no reachable view adds coverage, or the last 10 minutes added less than 3% new surface.

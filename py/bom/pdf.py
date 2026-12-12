@@ -49,7 +49,7 @@ def bom_flow(b, width):
                      Paragraph(f'{l["ext_usd"]:,.0f}', SMALL), Paragraph(inline(f'{l["basis"]}: {l["source"]}'), SMALL), Paragraph(ds, SMALL),
                      Paragraph(inline(l["notes"]), SMALL)])
     rows.append([Paragraph("<b>Total</b>", SMALL), "", "", Paragraph(f'<b>{b["total_usd"]:,.0f}</b>', SMALL), "", "", ""])
-    fr = [0.2, 0.04, 0.07, 0.08, 0.22, 0.06, 0.33]
+    fr = [0.19, 0.04, 0.065, 0.075, 0.22, 0.075, 0.335]
     t = Table(rows, colWidths=[f * width for f in fr], repeatRows=1)
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf3")),
@@ -92,14 +92,16 @@ def md_flow(md: str, base: Path, width):
                 img.drawWidth, img.drawHeight = img.imageWidth * s, img.imageHeight * s
                 flow.append(KeepTogether([img, Paragraph(f"<i>{inline(m.group(1))}</i>", SMALL), Spacer(1, 6)]))
             i += 1; continue
-        if re.match(r"^\s*[-*]\s+", ln):
+        LI = r"^\s*(?:[-*]|\d+\.)\s+"
+        if re.match(LI, ln):
             flush()
-            while i < len(lines) and re.match(r"^\s*[-*]\s+", lines[i]):
-                item = re.sub(r"^\s*[-*]\s+", "", lines[i])
+            while i < len(lines) and re.match(LI, lines[i]):
+                num = re.match(r"^\s*(\d+)\.", lines[i])
+                item = re.sub(LI, "", lines[i])
                 i += 1
-                while i < len(lines) and lines[i].startswith("  ") and not re.match(r"^\s*[-*]\s+", lines[i]):
+                while i < len(lines) and lines[i].startswith(("  ", "   ")) and lines[i].strip() and not re.match(LI, lines[i]):
                     item += " " + lines[i].strip(); i += 1
-                flow.append(Paragraph(inline(item), BUL, bulletText="•"))
+                flow.append(Paragraph(inline(item), BUL, bulletText=f"{num.group(1)}." if num else "•"))
             continue
         if ln.startswith("|"):
             flush()
@@ -124,7 +126,7 @@ def md_flow(md: str, base: Path, width):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bom", required=True)
-    ap.add_argument("--writeup")
+    ap.add_argument("--writeup", nargs="*", default=[], help="Markdown files appended in order, each on a new page")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     b = json.loads(Path(a.bom).read_text())
@@ -133,8 +135,8 @@ def main():
                             title=f'BOM and write-up: {b["system"]}')
     width = size[0] - inch
     flow = bom_flow(b, width)
-    if a.writeup:
-        wp = Path(a.writeup)
+    for w in a.writeup:
+        wp = Path(w)
         flow += [PageBreak()] + md_flow(wp.read_text(), wp.parent, width)
     doc.build(flow)
     print(f"wrote {a.out} ({Path(a.out).stat().st_size / 1e6:.2f} MB)")

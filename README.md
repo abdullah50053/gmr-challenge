@@ -8,7 +8,7 @@ truth side (ray casting and collision checks); the pipeline never sees it.
 - **Local run:** `npm run sim -- --object my_object.stl` → `runs/latest/scan.ply`
 - **Web app:** upload an STL, watch the mission (live or in the background, with fast-forward), download the PLY
 - **Configs:** every sensor, robot and target is a YAML file with a datasheet link, price and source (`configs/`)
-- **BOM + write-up:** `docs/BOM_and_writeup.pdf`
+- **BOM + write-up:** `docs/BOM_and_writeup.pdf` (BOM, write-up, and the industry survey in `docs/RESEARCH.md`)
 
 ## Quick start
 
@@ -51,6 +51,7 @@ python3 -m venv .venv && .venv/bin/pip install -r py/requirements.txt
 .venv/bin/python -m py.objgen.generate --n 18 --seed 1 --out objects/train    # random test objects
 .venv/bin/python -m py.experiments.batch --system configs/systems/baseline_1u1d2t1c.yaml --objects objects/train --out runs/exp/NAME
 .venv/bin/python -m py.bom.bom --system configs/systems/baseline_1u1d2t1c.yaml --out docs/bom
+.venv/bin/python -m py.bom.pdf --bom docs/bom/bom.json --writeup docs/WRITEUP.md docs/RESEARCH.md --out docs/BOM_and_writeup.pdf
 ```
 
 The scorer reproduces GMR's published sample numbers (0.13% at 3 mm, 10.9% at 100 mm), so we use

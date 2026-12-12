@@ -8,3 +8,7 @@ PyYAML>=6.0
 matplotlib>=3.8
 reportlab>=4.0
 pypdf>=4.0
+# only for re-converting the 3D models (py/models/convert.py); the converted GLBs are committed
+cascadio>=0.1
+pycollada>=0.9
+fast-simplification>=0.2
