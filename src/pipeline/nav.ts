@@ -94,6 +94,7 @@ export class NavGrid {
     const h = (c: number) => Math.hypot((c % nx) - gi, Math.floor(c / nx) - gj);
     let expanded = 0;
     const closed = new Uint8Array(nx * ny);
+    const escape = Math.ceil(0.6 / res);
     while (heap.size) {
       const c = heap.pop();
       if (closed[c]) continue;
@@ -107,8 +108,9 @@ export class NavGrid {
           const ni = ci + di, nj = cj + dj;
           if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
           const n = nj * nx + ni;
-          // the start cell may be marginal (robot docked near a wall); allow leaving it
-          if (!this.trav[n] && n !== goal) continue;
+          // the robot may stand inside the safety margin (docked near a wall, or newly mapped
+          // structure close by): let it drive out through margin cells within 0.6 m of the start
+          if (!this.trav[n] && n !== goal && Math.hypot(ni - si, nj - sj) > escape) continue;
           const ng = g[c] + (di && dj ? Math.SQRT2 : 1);
           if (ng < g[n]) {
             g[n] = ng;
