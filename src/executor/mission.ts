@@ -153,8 +153,9 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     }
     const o: [number, number, number] = [estPose.t[0], estPose.t[1], estPose.t[2]];
     const R = estPose.R;
-    const keep: number[] = [];
-    const sig: number[] = [];
+    const keepBuf = new Float32Array(scan.count * 3);
+    const sigBuf = new Float32Array(scan.count);
+    let nk = 0;
     const n = scan.count;
     for (let i = 0; i < n; i++) {
       const r = scan.ranges[i];
@@ -186,11 +187,13 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         if (roiGate && (px < roiGate.min[0] || py < roiGate.min[1] || pz > roiGate.max[2] || px > roiGate.max[0] || py > roiGate.max[1])) continue;
       }
       if (!crop.keep(px, py, pz, s > 0.005 ? s * 1.5 : s)) continue;
-      keep.push(px, py, pz);
-      sig.push(s);
+      keepBuf[nk * 3] = px;
+      keepBuf[nk * 3 + 1] = py;
+      keepBuf[nk * 3 + 2] = pz;
+      sigBuf[nk++] = s;
     }
-    const xyz = new Float32Array(keep);
-    const sg = new Float32Array(sig);
+    const xyz = keepBuf.subarray(0, nk * 3);
+    const sg = sigBuf.subarray(0, nk);
     if (opt.onEvent) {
       const every = opts.previewEvery ?? (opts.precise ? pv.precise : pv.coarse);
       const m = Math.floor(xyz.length / 3 / every);
@@ -462,7 +465,8 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     };
   });
 
-  const cam = units[0].poseCam ? cameraModel(units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.width_px : 4096, units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.height_px : 3000, units[0].poseCam.spec.pattern.type === 'pinhole' ? units[0].poseCam.spec.pattern.h_fov_deg : 98) : null;
+  const pc = units.find((x) => x.poseCam)?.poseCam?.spec.pattern;
+  const cam = pc ? (pc.type === 'pinhole' ? cameraModel(pc.width_px, pc.height_px, pc.h_fov_deg) : cameraModel(4096, 3000, 98)) : null;
   const reserved = new Set<number>();
   const stopRate = opt.stopRate ?? Number(ENV.STOP_RATE ?? 0.03);
   const stopWin = opt.stopWindow_s ?? 600;
@@ -641,19 +645,30 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const est0 = poseFromXYZRPY(eb[0], eb[1], headZ, 0, 0, 0);
     const ev = checkUnit({ unit: u.id, base: u.trueBase, footprint: g.footprint, liftTopZ: headZ - 0.2, shoulder: [tb[0], tb[1], headZ - 0.2], sensor: [tb[0], tb[1], headZ] }, u.clock, truthTargets);
     if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: 'collision', ev: e }); }
-    const rays = generateRays(spec, { step_deg: st.step, az_min_deg: st.win.azMin, az_max_deg: st.win.azMax, el_min_deg: st.win.elMin, el_max_deg: st.win.elMax }, rng.fork(500 + stats.captures));
+    // the sweep is simulated in azimuth chunks (<= ~12 M rays each) to bound memory; one scan in reality
     const t0 = u.clock;
-    const { scan } = measure(truth, spec, u.zivid.inst, truePose, rays, u.clock, rng.fork(600 + stats.captures));
     const obs = observeTlsTargets(truth, truePose, targetsTrue, -60, 25, rng.fork(700 + stats.captures));
     const reg = registerTargets(obs, survey, est0);
-    const scanS = 25 + rays.duration_s; // settle + level + target pass + start/stop, then the sweep
+    const ok = !!reg && reg.rmsMm < 3;
+    const w = st.win, stepR = st.step * D2R;
+    const elMid = ((w.elMin + w.elMax) / 2) * D2R;
+    const estRays = (((w.azMax - w.azMin) * D2R * Math.max(Math.cos(elMid), 0.2)) / stepR) * (((w.elMax - w.elMin) * D2R) / stepR);
+    const chunks = Math.max(1, Math.ceil(estRays / 12e6));
+    let rayCount = 0, sweepS = 0, added = 0;
+    const ang = spec.noise.angular_sigma_deg * D2R;
+    for (let c = 0; c < chunks; c++) {
+      const a0 = w.azMin + ((w.azMax - w.azMin) * c) / chunks, a1 = w.azMin + ((w.azMax - w.azMin) * (c + 1)) / chunks;
+      const rays = generateRays(spec, { step_deg: st.step, az_min_deg: a0, az_max_deg: a1, el_min_deg: w.elMin, el_max_deg: w.elMax }, rng.fork(500 + stats.captures * 16 + c));
+      rayCount += rays.count;
+      sweepS += rays.duration_s;
+      const { scan } = measure(truth, spec, u.zivid.inst, truePose, rays, u.clock, rng.fork(600 + stats.captures * 16 + c));
+      if (ok) added += ingest(scan, spec, reg!.pose, reg!.sigmaT + 0.0002, reg!.sigmaR + ang, { precise: true, occStride: 37, t: u.clock + 25 + sweepS, noFloorFix: true, previewEvery: 400 });
+    }
+    const rays = { count: rayCount };
+    const scanS = 25 + sweepS; // settle + level + target pass + start/stop, then the sweep
     u.clock += scanS;
-    let added = 0;
-    if (reg && reg.rmsMm < 3) {
-      const ang = spec.noise.angular_sigma_deg * D2R;
-      added = ingest(scan, spec, reg.pose, reg.sigmaT + 0.0002, reg.sigmaR + ang, { precise: true, occStride: 37, t: u.clock, noFloorFix: true, previewEvery: 400 });
-      for (const id of st.predicted) surf.looks[id]++;
-    } else u.pnpFails++;
+    if (ok) for (const id of st.predicted) surf.looks[id]++;
+    else u.pnpFails++;
     for (const id of st.predicted) reserved.delete(id);
     u.captures++;
     stats.captures++;
