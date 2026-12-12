@@ -4,6 +4,7 @@ import { parseSTL, type TriMesh } from '../../src/common/stl';
 import { plyHeader } from '../../src/common/ply';
 import { hangarTargetLayout } from '../../src/common/fiducials';
 import type { MissionEvent } from '../../src/executor/mission';
+import { groundUnit, tlsUnit, droneUnit, fixedLidar, type ArmUnit } from './models';
 import hangarUrl from '../../assets/Hangar_model.stl?url';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1); // the hangar and every output are Z-up
@@ -124,6 +125,9 @@ interface UnitViz {
   move: { t0: number; t1: number; pts: number[][] } | null;
   status: string;
   captures: number;
+  arm?: ArmUnit;
+  lift?: (s: number) => void;
+  planned?: THREE.Line;
 }
 const units = new Map<string, UnitViz>();
 const pathsGroup = new THREE.Group();
@@ -131,30 +135,6 @@ dynamic.add(pathsGroup);
 const frustGroup = new THREE.Group();
 dynamic.add(frustGroup);
 
-function groundModel() {
-  const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0xf2a541, roughness: 0.6 });
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.58, 0.3), m);
-  base.position.z = 0.15;
-  const col = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 1.4), new THREE.MeshStandardMaterial({ color: 0x9aa3ad }));
-  col.position.set(-0.15, 0, 1.0);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.12, 12), new THREE.MeshStandardMaterial({ color: 0x3fa7ff }));
-  mast.rotation.x = Math.PI / 2;
-  mast.position.set(-0.15, 0, 1.78);
-  g.add(base, col, mast);
-  return g;
-}
-function tlsModel() {
-  const g = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.58, 0.3), new THREE.MeshStandardMaterial({ color: 0x5ee08a, roughness: 0.6 }));
-  base.position.z = 0.15;
-  const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 1.2), new THREE.MeshStandardMaterial({ color: 0x9aa3ad }));
-  col.position.z = 0.9;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.3), new THREE.MeshStandardMaterial({ color: 0x2b2f36 }));
-  head.position.z = 1.65;
-  g.add(base, col, head);
-  return g;
-}
 // TLS scan window: a fan of rays at the window edges, drawn to 8 m
 function tlsWedge(pos: number[], w: { azMin: number; azMax: number; elMin: number; elMax: number }, ok: boolean) {
   const v: number[] = [];
@@ -177,30 +157,17 @@ function tlsWedge(pos: number[], w: { azMin: number; azMax: number; elMin: numbe
   geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
   return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: ok ? 0x5ee08a : 0xff6b6b, transparent: true, opacity: 0.6 }));
 }
-function droneModel() {
-  const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0xb18cff });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.2), m);
-  g.add(body);
-  for (const a of [45, 135, 225, 315]) {
-    const r = (a * Math.PI) / 180;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.04), m);
-    arm.position.set(Math.cos(r) * 0.31, Math.sin(r) * 0.31, 0.05);
-    arm.rotation.z = r;
-    const rotor = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.01, 20), new THREE.MeshBasicMaterial({ color: 0xd9c8ff, transparent: true, opacity: 0.35 }));
-    rotor.rotation.x = Math.PI / 2;
-    rotor.position.set(Math.cos(r) * 0.62, Math.sin(r) * 0.62, 0.1);
-    g.add(arm, rotor);
-  }
-  return g;
-}
 function addUnit(id: string, kind: 'ground' | 'drone' | 'tls', dock: number[]) {
-  const obj = kind === 'drone' ? droneModel() : kind === 'tls' ? tlsModel() : groundModel();
+  let arm: ArmUnit | undefined, lift: ((s: number) => void) | undefined;
+  let obj: THREE.Group;
+  if (kind === 'drone') obj = droneUnit();
+  else if (kind === 'tls') { const t = tlsUnit(); obj = t.obj; lift = t.setStroke; }
+  else { arm = groundUnit(); obj = arm.obj; }
   obj.position.set(dock[0], dock[1], kind === 'drone' ? dock[2] + 0.3 : 0);
   dynamic.add(obj);
   const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: kind === 'drone' ? 0xb18cff : kind === 'tls' ? 0x5ee08a : 0xf2a541, transparent: true, opacity: 0.55 }));
   pathsGroup.add(pathLine);
-  units.set(id, { id, kind, obj, path: [obj.position.x, obj.position.y, obj.position.z + 0.05], pathLine, move: null, status: 'docked', captures: 0 });
+  units.set(id, { id, kind, obj, path: [obj.position.x, obj.position.y, obj.position.z + 0.05], pathLine, move: null, status: 'docked', captures: 0, arm, lift });
 }
 function extendPath(u: UnitViz, p: number[]) {
   u.path.push(p[0], p[1], (u.kind === 'drone' ? p[2] : 0.05));
@@ -224,8 +191,10 @@ const liveFrusta: { obj: THREE.Object3D; until: number }[] = [];
 
 // fixed sensors: a puck + a wide, short cone showing the Mid-360 view
 function addFixed(T: number[], R: number[]) {
-  const puck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.12, 16), new THREE.MeshStandardMaterial({ color: 0x3fa7ff }));
+  const puck = fixedLidar();
   puck.position.set(T[0], T[1], T[2]);
+  if (R[8] < 0) puck.rotation.x = Math.PI;
+  puck.scale.setScalar(3); // drawn 3x so the 65 mm sensor is visible at hangar scale
   dynamic.add(puck);
   const cone = new THREE.Mesh(new THREE.ConeGeometry(3.2, 1.6, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0x3fa7ff, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false }));
   cone.rotation.x = R[8] < 0 ? -Math.PI / 2 : Math.PI / 2; // apex at the sensor, opening down (inverted mount) or up
@@ -279,7 +248,16 @@ function apply(e: Ev) {
     case 'points': addPoints(e.xyz, e.precise); break;
     case 'move': {
       const u = units.get(e.unit);
-      if (u) { u.move = { t0: e.t0, t1: Math.max(e.t1, e.t0 + 0.01), pts: e.path }; u.status = 'moving'; }
+      if (u) {
+        u.move = { t0: e.t0, t1: Math.max(e.t1, e.t0 + 0.01), pts: e.path };
+        u.status = 'moving';
+        // planned path (dashed) until the unit arrives
+        if (u.planned) { pathsGroup.remove(u.planned); u.planned.geometry.dispose(); }
+        const pg = new THREE.BufferGeometry().setFromPoints(e.path.map((q) => new THREE.Vector3(q[0], q[1], u.kind === 'drone' ? q[2] : 0.08)));
+        u.planned = new THREE.Line(pg, new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.4, gapSize: 0.3, transparent: true, opacity: 0.7 }));
+        u.planned.computeLineDistances();
+        pathsGroup.add(u.planned);
+      }
       break;
     }
     case 'capture': {
@@ -287,7 +265,10 @@ function apply(e: Ev) {
       if (u) {
         u.move = null;
         u.obj.position.set(e.base[0], e.base[1], u.kind === 'drone' ? e.base[2] : 0);
-        if (u.kind === 'ground') u.obj.rotation.z = Math.atan2(e.sensorT[1] - e.base[1], e.sensorT[0] - e.base[0]);
+        if (u.kind === 'ground') {
+          u.obj.rotation.z = Math.atan2(e.sensorT[1] - e.base[1], e.sensorT[0] - e.base[0]);
+          u.arm?.reach(e.sensorT, e.sensorR, (e as any).stroke ?? Math.min(0.9, Math.max(0, e.sensorT[2] - 1.6)));
+        }
         extendPath(u, [e.base[0], e.base[1], e.base[2]]);
         u.captures++;
         u.status = e.ok ? 'scanning' : 'pose rejected';
@@ -303,6 +284,7 @@ function apply(e: Ev) {
       if (u) {
         u.move = null;
         u.obj.position.set(e.pos[0], e.pos[1], 0);
+        u.lift?.(Math.max(0, Math.min(0.9, e.pos[2] - 1.1)));
         extendPath(u, e.pos);
         u.captures++;
         u.status = e.ok ? `laser scan (${(e.points / 1e6).toFixed(1)} M pts)` : 'registration failed';
@@ -328,6 +310,7 @@ function apply(e: Ev) {
 function animateUnits() {
   for (const u of units.values()) {
     if (!u.move) continue;
+    if (playhead >= u.move.t1 && u.planned) { pathsGroup.remove(u.planned); u.planned.geometry.dispose(); u.planned = undefined; }
     const f = Math.min(1, Math.max(0, (playhead - u.move.t0) / (u.move.t1 - u.move.t0)));
     const pts = u.move.pts;
     let L = 0;
@@ -381,7 +364,7 @@ worker.onmessage = (m) => {
   const d = m.data;
   if (d.type === 'systems') {
     const sel = $<HTMLSelectElement>('system');
-    sel.innerHTML = d.names.map((n: string) => `<option${n === 'baseline_2u1d' ? ' selected' : ''}>${n}</option>`).join('');
+    sel.innerHTML = d.names.map((n: string) => `<option${n === (new URLSearchParams(location.search).get('system') ?? 'baseline_2u1d2t') ? ' selected' : ''}>${n}</option>`).join('');
   } else if (d.type === 'log') log(d.msg);
   else if (d.type === 'ev') enqueue(d.ev);
   else if (d.type === 'error') { log('ERROR ' + d.msg); $('sStatus').textContent = 'error'; running = false; $<HTMLButtonElement>('run').disabled = false; }
