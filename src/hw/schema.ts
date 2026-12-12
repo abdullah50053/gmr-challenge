@@ -14,10 +14,13 @@ const Price = z.object({
 });
 
 const Power = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('wired'), supply: z.string(), watts: z.number().positive() }),
+  /** watts: peak / rated draw; avg_watts: mean draw over a scanning mission (default: watts) */
+  z.object({ type: z.literal('wired'), supply: z.string(), watts: z.number().positive(), avg_watts: z.number().positive().optional() }),
   z.object({
     type: z.literal('battery'),
+    /** battery: watts = the platform's own draw at its datasheet runtime; battery_wh = pack energy */
     watts: z.number().positive(),
+    battery_wh: z.number().positive().optional(),
     runtime_min: z.number().positive(),
     charge_min: z.number().positive(),
     swap_min: z.number().nonnegative().optional(),

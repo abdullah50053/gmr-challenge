@@ -19,6 +19,7 @@ import { TruthScene, LABEL_OBJECT } from '../truth/scene.js';
 import { measure } from '../truth/measure.js';
 import { observeTargets, observeTlsTargets } from '../truth/fiducialObs.js';
 import { checkUnit, checkDrone, type CollisionEvent } from '../truth/collision.js';
+import { Fleet } from '../truth/fleet.js';
 import { generateRays, rangeSigma } from '../common/sensors.js';
 import { poseFromXYZRPY, perturb, perturbAbout, compose, invert, lookAlong, transformPoint, type Pose } from '../common/pose.js';
 import { Rng } from '../common/rng.js';
@@ -55,6 +56,7 @@ export type MissionEvent =
   | { type: 'move'; unit: string; t0: number; t1: number; path: number[][] }
   | { type: 'capture'; unit: string; t: number; sensorT: number[]; sensorR: number[]; base: number[]; head: number; ok: boolean; product: string; stroke: number }
   | { type: 'swap'; unit: string; t: number }
+  | { type: 'charge'; unit: string; t0: number; t1: number }
   | { type: 'collision'; ev: CollisionEvent }
   | { type: 'progress'; simT: number; captures: number; fused: number; wall: number };
 
@@ -85,6 +87,8 @@ interface UnitState {
   body: [number, number, number];
   airUsed: number;
   swaps: number;
+  /** drone: off its station */
+  airborne?: boolean;
   dock: [number, number, number];
   zivid: { inst: string; spec: SensorSpec };
   poseCam: { inst: string; spec: SensorSpec } | null;
@@ -107,6 +111,12 @@ interface UnitState {
   /** crawler: second body pose camera, in the first camera's frame (true / calibrated) */
   rigTrue?: Pose;
   rigCal?: Pose;
+  /** ground units: runtime on one charge under the unit's mean load, charge time, last charge end */
+  battS: number;
+  chargeS: number;
+  chargedAt: number;
+  charges: number;
+  loadW: number;
 }
 
 interface Head {
@@ -121,8 +131,20 @@ interface Head {
 
 export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, cat: Catalog, opt: MissionOptions) {
   const say = opt.log ?? (() => {});
-  const emit = opt.onEvent ?? (() => {});
+  const emitOut = opt.onEvent ?? (() => {});
+  // every drive and flight is also recorded for robot-to-robot collision checks (truth side)
+  const emit = (e: MissionEvent) => {
+    emitOut(e);
+    if (e.type === 'move') {
+      const mu = units.find((x) => x.id === e.unit);
+      if (mu) for (const c of fleet.move(mu.id, mu.kind, e.t0, e.t1, e.path)) { collisions.push(c); emitOut({ type: 'collision', ev: c }); }
+    }
+  };
   const pv = opt.previewEvery ?? { precise: 40, coarse: 6 };
+  /** drone body position when landed on its battery-swap station (0.3 m deck + 0.45 m landing gear) */
+  function stationTop(u: { dock: [number, number, number] }): [number, number, number] {
+    return [u.dock[0], u.dock[1], u.dock[2] + 0.75];
+  }
   const wall0 = performance.now();
   const rng = new Rng(opt.seed);
   const truth = new TruthScene(hangar, object); // TRUTH
@@ -139,7 +161,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   const lidarPts: number[] = []; // object-candidate lidar points for detection
   const g = MIR_UR10E_UNIT;
   const collisions: CollisionEvent[] = [];
-  const stats = { lidarPts: 0, precisePts: 0, captures: 0 };
+  const stats: { lidarPts: number; precisePts: number; captures: number; fleetWaits?: number } = { lidarPts: 0, precisePts: 0, captures: 0 };
   const log: Record<string, any> = { system: sys.name, seed: opt.seed, units: [] as any[], fixed: [] as any[], truth: { note: 'true poses for scoring/visualisation only' } };
 
   // fiducials: true positions (truth) and the SURVEYED positions the pipeline uses
@@ -266,6 +288,22 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const ext = lookAlong([-0.08, 0, 0.07], [-1, 0, -1.2]);
     const ur = rng.fork(7 + ui);
     const calErr = (e: Pose) => perturb(e, [ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R)], [ur.gauss(0.0001), ur.gauss(0.0001), ur.gauss(0.0001)]);
+    // battery: pack energy / (platform draw + mean draw of everything it powers + on-robot PC)
+    let packWh = 0, loadW = kind === 'drone' ? 0 : 40, chargeS = 0, battS = Infinity;
+    for (const pid of u.platforms) {
+      const pw = cat.platforms.get(pid)?.power as any;
+      if (!pw) continue;
+      if (pw.type === 'battery') { packWh += pw.battery_wh ?? (pw.watts * pw.runtime_min) / 60; loadW += pw.watts; chargeS = Math.max(chargeS, pw.charge_min * 60); }
+      else loadW += pw.avg_watts ?? pw.watts;
+    }
+    for (const m of mine) {
+      const pw = cat.sensors.get(m.sensor)?.power as any;
+      if (!pw) continue;
+      if (pw.type === 'battery') { battS = Math.min(battS, pw.runtime_min * 60); chargeS = Math.max(chargeS, pw.charge_min * 60); }
+      else loadW += pw.avg_watts ?? pw.watts;
+    }
+    if (packWh > 0) battS = Math.min(battS, (packWh / loadW) * 3600);
+    if (kind === 'drone') { battS = Infinity; loadW = 0; } // the drone keeps its own flight-time budget (executeDroneView)
     const topZ = kind === 'drone' ? find('gimbal_top') : null;
     const top: Head | null = topZ ? { zivid: topZ, poseCam: find('gimbal_top_back'), extrinsicTrue: ext, extrinsicCal: calErr(ext) } : null;
     return {
@@ -293,6 +331,11 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       pnpFails: 0,
       traj: [],
       top,
+      battS,
+      chargeS,
+      chargedAt: 0,
+      charges: 0,
+      loadW,
       ...(kind === 'crawler' && find('body_left') ? (() => {
         const rig = compose(invert(JACKAL_PTU_GEOMETRY.camMount), JACKAL_PTU_GEOMETRY.camMount2);
         // the two-camera rig is calibrated at the dock against hundreds of surveyed wall targets 10-45 m
@@ -341,6 +384,9 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     ingest(scan, u.lidar.spec, estPose, 0.015, 0.2 * D2R, { precise: false, occStride: 2, t: u.clock });
   }
 
+  let fleetConflict = false;
+  const fleet = new Fleet((id) => units.find((x) => x.id === id)?.clock ?? 0);
+  for (const u of units) fleet.start(u.id, u.kind, u.kind === 'drone' ? stationTop(u) : [u.dock[0], u.dock[1], 0], u.clock);
   emit({ type: 'units', units: units.map((u) => ({ id: u.id, kind: u.kind, dock: [...u.dock], sensors: sys.sensors.filter((x) => x.mount.type === 'platform' && x.mount.unit === u.id).map((x) => x.sensor) })) });
   for (const u of units) {
     if (u.kind === 'drone') {
@@ -534,7 +580,24 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       // nearest queued setup next
       u.queue.sort((a, b) => Math.hypot(a.pos[0] - u.estBase[0], a.pos[1] - u.estBase[1]) - Math.hypot(b.pos[0] - u.estBase[0], b.pos[1] - u.estBase[1]));
       const s = u.queue.shift()!;
-      if (!executeTlsSetup(u, s)) {
+      if (!clearOfFleet(u, [s.pos[0], s.pos[1], 0], 300)) {
+        // another robot is in the way: try this setup again later
+        s.tries = (s.tries ?? 0) + 1;
+        if (s.tries < 6) u.queue.push(s);
+        else for (const id of s.predicted) reserved.delete(id);
+        u.clock += 20;
+        continue;
+      }
+      groundBattery(u, [s.pos[0], s.pos[1]]);
+      fleetConflict = false;
+      const tlsOk = executeTlsSetup(u, s);
+      if (!tlsOk && fleetConflict) {
+        // another robot is on the way or at the spot: retry this setup later
+        s.tries = (s.tries ?? 0) + 1;
+        if (s.tries < 6) u.queue.push(s);
+        else for (const id of s.predicted) reserved.delete(id);
+        u.clock += 20;
+      } else if (!tlsOk) {
         for (const id of s.predicted) reserved.delete(id);
         u.idleRounds++;
         if (u.idleRounds > 6) u.done = true;
@@ -557,12 +620,23 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       u.idleRounds++;
       continue;
     }
-    let executed = 0;
+    let executed = 0, conflicts = 0;
     for (const v of views) {
       if ((performance.now() - wall0) / 1000 > opt.maxWall_s) break;
+      if (!clearOfFleet(u, v.base)) {
+        conflicts++;
+        continue;
+      }
+      if (u.kind !== 'drone') groundBattery(u, [v.base[0], v.base[1]]);
+      fleetConflict = false;
       if (u.kind === 'drone' ? executeDroneView(u, v) : u.kind === 'crawler' ? executeCrawlerView(u, v) : executeView(u, v)) executed++;
+      else if (fleetConflict) conflicts++;
     }
-    if (!executed) {
+    if (!executed && conflicts === views.length) {
+      // every view is blocked by another robot for now: wait for it to move on
+      u.clock += 20;
+      stats.fleetWaits = (stats.fleetWaits ?? 0) + 1;
+    } else if (!executed) {
       u.idleRounds++;
       if (u.idleRounds > 3) u.done = true;
     } else u.idleRounds = 0;
@@ -577,12 +651,12 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       surf.looks[v.seed] = Math.max(surf.looks[v.seed], 3);
       return false;
     }
-    if (dr === 'blocked') return false;
+    if (dr === 'blocked' || dr === 'conflict') return false;
     return armCapture(u, v);
   }
 
   /** Drive a ground unit to a base pose: A* path, collision checks, mast-lidar re-scans every 4 m. */
-  function driveTo(u: UnitState, target: [number, number, number]): 'ok' | 'nopath' | 'blocked' {
+  function driveTo(u: UnitState, target: [number, number, number], stay = 120): 'ok' | 'nopath' | 'blocked' | 'conflict' {
     const v = { base: target };
     const moved = Math.hypot(v.base[0] - u.estBase[0], v.base[1] - u.estBase[1]) > 0.05;
     if (moved) {
@@ -592,6 +666,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         return 'nopath';
       }
       const L = pathLength(path);
+      if (fleetBlocks(u, path.map((q) => [q[0], q[1], 0]), L / g.speed, stay)) return 'conflict';
       // drive; every 4 m the mast lidar re-scans and the remaining path is re-checked
       const stowZ = shoulderZRange(g)[0];
       let blockedAt = -1;
@@ -617,6 +692,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       if (blockedAt >= 0) {
         // stop where we are; the next planning round sees the new obstacle
         const p = pointAlong(path, blockedAt);
+        const part: number[][] = [];
+        for (let s2 = 0; s2 < blockedAt; s2 += 0.5) { const q = pointAlong(path, s2); part.push([q[0], q[1], 0]); }
+        part.push([p[0], p[1], 0]);
+        emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + blockedAt / g.speed, path: part });
         u.clock += blockedAt / g.speed + 2;
         u.estBase = [p[0], p[1], v.base[2]];
         u.trueBase = [p[0] + rng.gauss(0.015), p[1] + rng.gauss(0.015), v.base[2]];
@@ -666,6 +745,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         return false;
       }
       const L = pathLength(path);
+      if (fleetBlocks(u, path.map((q) => [q[0], q[1], 0]), L / CG.speed, 120)) return false;
       const fp = { length: 0.508, width: 0.43, height: 0.25 };
       for (let s = 0; s <= L; s += 0.3) {
         const p = pointAlong(path, s);
@@ -704,7 +784,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   /** TLS: drive, raise the lift, measure the targets for the pose, sweep the window, fuse. */
   function executeTlsSetup(u: UnitState, st: TlsSetup): boolean {
     const yaw = u.estBase[2];
-    const dr = driveTo(u, [st.pos[0], st.pos[1], yaw]);
+    const dr = driveTo(u, [st.pos[0], st.pos[1], yaw], 300);
     if (dr !== 'ok') return false;
     const spec = u.zivid.spec;
     const liftT = Math.abs(st.stroke - u.stroke) / g.liftSpeed;
@@ -758,6 +838,54 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   }
 
   // ---------------------------------------------------------------------------
+  /** Fleet manager deconfliction, on commanded paths and estimated stops only: a unit may not stop (or
+   *  hover) where it would overlap another of our robots' tracks or parked spots while it works there,
+   *  nor drive or fly through one on the way. Each robot is the cylinder the collision check uses,
+   *  plus a 0.3 m margin. */
+  /** the actual planned path, once known: set `fleetConflict` so the caller waits instead of giving up */
+  function fleetBlocks(u: UnitState, path: number[][], tMove: number, stay: number): boolean {
+    const t1 = u.clock + tMove;
+    const blocked = fleet.wouldConflict(u.id, u.kind, u.clock, t1, path, t1 + stay);
+    if (blocked) fleetConflict = true;
+    return blocked;
+  }
+  function clearOfFleet(u: UnitState, goal: number[], stay = 120): boolean {
+    const from = u.kind === 'drone' ? u.body : [u.estBase[0], u.estBase[1], 0];
+    const to = u.kind === 'drone' ? goal : [goal[0], goal[1], 0];
+    const speed = u.kind === 'drone' ? M350_GEOMETRY.speed : u.kind === 'crawler' ? CG.speed : g.speed;
+    const L = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+    const t1 = u.clock + (1.3 * L) / speed;
+    return !fleet.wouldConflict(u.id, u.kind, u.clock, t1, L > 0.05 ? [from, to] : [to], t1 + stay);
+  }
+
+  // ---------------------------------------------------------------------------
+  /** Ground units (AMR, crawler, laser-scanner unit): if the next stop plus the drive home would eat
+   *  into a 10 min reserve, drive back to the dock and charge. Runtime comes from the pack energy and
+   *  the mean draw of the platform and everything it powers (configs/platforms, configs/sensors). */
+  function groundBattery(u: UnitState, next: [number, number]) {
+    if (!isFinite(u.battS)) return;
+    const speed = u.kind === 'crawler' ? CG.speed : g.speed;
+    const dNext = Math.hypot(next[0] - u.estBase[0], next[1] - u.estBase[1]);
+    const dHome = Math.hypot(next[0] - u.dock[0], next[1] - u.dock[1]);
+    const need = (1.4 * (dNext + dHome)) / speed + 120 + 600;
+    if (u.clock - u.chargedAt + need <= u.battS) return;
+    const grid = u.kind === 'crawler' ? cnav! : nav;
+    const path = grid.path([u.estBase[0], u.estBase[1]], [u.dock[0], u.dock[1]]) ?? [[u.estBase[0], u.estBase[1]], [u.dock[0], u.dock[1]]];
+    const L = pathLength(path);
+    emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + L / speed, path: path.map((q) => [q[0], q[1], 0]) });
+    u.clock += L / speed;
+    const t0 = u.clock;
+    u.clock += u.chargeS;
+    emit({ type: 'charge', unit: u.id, t0, t1: u.clock });
+    say(`  ${u.id}: battery low after ${((t0 - u.chargedAt) / 60).toFixed(0)} min (${u.loadW.toFixed(0)} W mean load); charging ${(u.chargeS / 60).toFixed(0)} min at the dock`);
+    u.traj.push({ t: u.clock, charge: true, base: [...u.dock], path });
+    u.estBase = [u.dock[0], u.dock[1], u.dock[2]];
+    u.trueBase = [u.dock[0] + rng.gauss(0.015), u.dock[1] + rng.gauss(0.015), u.dock[2] + rng.gauss(0.2 * D2R)];
+    u.chargedAt = u.clock;
+    u.charges++;
+  }
+
+  // ---------------------------------------------------------------------------
   /** Drone: battery check, fly a clear route, hover, capture. */
   function executeDroneView(u: UnitState, v: PlannedView): boolean {
     const pad: [number, number, number] = [u.dock[0], u.dock[1], u.dock[2] + 1.5];
@@ -771,23 +899,23 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       dronePlanner!.markFrontierLooked(v.frontier);
       return false;
     }
+    if (!u.airborne) takeoff(u);
     // battery: the view plus a flight home must fit, with a 2 min reserve
     const home = dronePlacer.route(v.base, pad);
     const need = dronePlacer.flightTime(route) + 3 + (home ? dronePlacer.flightTime(home) : 120) + 120;
     if (u.airUsed + need > batt) {
-      const back = dronePlacer.route(u.body, pad);
-      const tBack = back ? dronePlacer.flightTime(back) : 90;
-      if (back) flyRoute(u, back);
-      u.clock += tBack + swapS;
+      returnAndLand(u);
+      u.clock += swapS;
       u.airUsed = 0;
       u.swaps++;
       emit({ type: 'swap', unit: u.id, t: u.clock });
-      u.body = [...pad];
-      u.traj.push({ t: u.clock, swap: true, body: pad });
+      u.traj.push({ t: u.clock, swap: true, body: stationTop(u) });
+      takeoff(u);
       route = dronePlacer.route(u.body, v.base);
       if (!route) return false;
     }
     const tFly = dronePlacer.flightTime(route);
+    if (fleetBlocks(u, route.map((q) => [...q]), tFly, 30)) return false;
     emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + tFly, path: route.map((q) => [...q]) });
     flyRoute(u, route);
     u.clock += tFly;
@@ -807,6 +935,35 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     u.airUsed += capT + 1;
     const head: Head = v.head === 1 && u.top ? u.top : { zivid: u.zivid, poseCam: u.poseCam, extrinsicTrue: u.extrinsicTrue, extrinsicCal: u.extrinsicCal };
     return doCapture(u, v, trueSensor, v.sensorPose, camInstant, head);
+  }
+
+  /** vertical take-off from the swap station to the 1.5 m departure point */
+  function takeoff(u: UnitState) {
+    const st = stationTop(u), pad: [number, number, number] = [u.dock[0], u.dock[1], u.dock[2] + 1.5];
+    const t = (pad[2] - st[2]) / 0.5 + 2; // spin-up + climb at 0.5 m/s
+    emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + t, path: [st, pad] });
+    u.clock += t;
+    u.airUsed += t;
+    u.body = [...pad];
+    u.airborne = true;
+    u.traj.push({ t: u.clock, takeoff: true, body: pad });
+  }
+  /** fly back over the station and land on it */
+  function returnAndLand(u: UnitState) {
+    const st = stationTop(u), pad: [number, number, number] = [u.dock[0], u.dock[1], u.dock[2] + 1.5];
+    const back = dronePlacer.route(u.body, pad);
+    const tBack = back ? dronePlacer.flightTime(back) : 90;
+    if (back) {
+      emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + tBack, path: back.map((q) => [...q]) });
+      flyRoute(u, back);
+    }
+    u.clock += tBack;
+    const tLand = (pad[2] - st[2]) / 0.4 + 2;
+    emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + tLand, path: [pad, st] });
+    u.clock += tLand;
+    u.body = [...pad];
+    u.airborne = false;
+    u.traj.push({ t: u.clock, landed: true, body: st });
   }
 
   function flyRoute(u: UnitState, route: [number, number, number][]) {
@@ -888,10 +1045,14 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
 
   function finish() {
     const simTime = Math.max(opt.fixedDwell_s, ...units.map((u) => u.clock));
+    // after the last capture: drones fly home and land on their stations (shown and collision-checked;
+    // the scan is already complete, so this is not part of the time to full scan)
+    for (const u of units) if (u.kind === 'drone' && u.airborne) returnAndLand(u);
+    for (const c of fleet.finish()) { collisions.push(c); emitOut({ type: 'collision', ev: c }); }
     for (const u of units) {
       const caps = u.traj.filter((t) => t.capture);
       const errs = caps.filter((c) => c.pnp || !u.poseCam).map((c) => c.pose_err_mm).sort((a: number, b: number) => a - b);
-      log.units.push({ id: u.id, kind: u.kind, swaps: u.swaps, captures: u.captures, pnp_fails: u.pnpFails, clock_s: u.clock, pose_err_mm_median: errs[Math.floor(errs.length / 2)] ?? null, pose_err_mm_p90: errs[Math.floor(errs.length * 0.9)] ?? null, traj: u.traj });
+      log.units.push({ id: u.id, kind: u.kind, swaps: u.swaps, charges: u.charges, runtime_min: isFinite(u.battS) ? +(u.battS / 60).toFixed(0) : null, mean_load_w: u.loadW || null, captures: u.captures, pnp_fails: u.pnpFails, clock_s: u.clock, pose_err_mm_median: errs[Math.floor(errs.length / 2)] ?? null, pose_err_mm_p90: errs[Math.floor(errs.length * 0.9)] ?? null, traj: u.traj });
     }
     log.collisions = collisions;
     log.sim_time_s = simTime;

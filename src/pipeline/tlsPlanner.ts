@@ -38,6 +38,8 @@ export interface TlsOptics {
 }
 
 export interface TlsSetup {
+  /** times the fleet manager deferred this setup because another robot was in the way */
+  tries?: number;
   pos: [number, number, number]; // head position (x, y, z)
   stroke: number;
   win: { azMin: number; azMax: number; elMin: number; elMax: number }; // deg, world-aligned frame

@@ -158,7 +158,7 @@
       "basis": "list",
       "source": "reseller list price (movitherm.com / oemcameras.com), Dec 2026",
       "datasheet": "https://oem.flir.com/products/ptu-5/",
-      "verified": false,
+      "verified": true,
       "notes": "Points the crawler's scanner up to ~65 deg off vertical with 0.005 deg resolution, so one stop covers several underside patches.",
       "config": "configs/platforms/flir_ptu5.yaml"
     },
@@ -244,7 +244,7 @@
     },
     {
       "category": "integration",
-      "item": "Charging docks (AMR)",
+      "item": "Charging docks (MiR Charge 48V for each MiR250; charger dock for the Jackal)",
       "id": "",
       "qty": 4,
       "unit_usd": 4000,

@@ -15,6 +15,6 @@ noise:
   max_incidence_deg: 75
   dropout: 0.01
 mass_kg: 1.0
-power: { type: wired, supply: "24 V from host platform", watts: 60 }
+power: { type: wired, supply: "24 V from host platform", watts: 60, avg_watts: 30 }  # 60 W peak during a capture; idle between captures
 price: { usd: 13909, low: 11127, high: 16691, basis: estimate, source: "Stemmer Imaging list price of sister model M130 (EUR 12,500), as used in the GMR sample BOM" }
 model_asset: models/zivid2plus.glb

@@ -34,7 +34,9 @@ Design rules we kept:
 
 - **Nothing on the interior floor.** A 787 at an unknown pose could hit any pillar, so fixed hardware goes
   only on walls, catwalk edges and the crane runway. Docks sit against walls.
-- **Robots carry the precise sensors to the object**, not the other way round. Nothing touches or moves the object.
+- **Robots carry the precise sensors to the object**, not the other way round. **No part of the system touches the
+  object by plan**: every robot drives only on the hangar floor and every sensor scans from a distance (0.3 m minimum
+  for the crawler's scanner). Any contact with the object is a collision: it is detected, shown and logged.
 - **Every product is real** and modelled from its datasheet: FOV, range, resolution, noise (range, angular,
   per-capture bias and scale), incidence dropouts, speeds, reach, lift stroke, battery runtime and swap time.
 
@@ -79,8 +81,16 @@ observations of targets, the surveyed target list, our own hardware specs and th
   maximum incidence.
 - Robot pose errors: AMR localisation ±15 mm / 0.2°, arm calibration residuals, hand-eye calibration error,
   drone hover error 5 cm / 0.3°, residual motion between pose-camera exposure and capture.
-- Collisions (object, hangar, other robots) are checked along every path and at every pose, logged with time
-  and parts, and shown in the viewer.
+- Collisions are checked along every path and at every pose, logged with time and parts, and shown in the
+  viewer. Object and hangar: robot body, lift column, arm, scanner head, drone body and gimbals against the
+  meshes. Other robots: each unit's occupancy (a cylinder sized from its footprint, wider while the arm is
+  out) is recorded over time, and every drive, flight and stop is checked against the others.
+- Batteries: each ground unit's runtime is its pack energy divided by the mean draw of the platform and
+  everything it powers, plus a 40 W PC (MiR250 1.63 kWh with lift, UR10e, scanner and cameras: about 2.6 h;
+  Jackal 270 Wh with pan-tilt, scanner and two cameras: about 2 h; laser-scanner units are limited by the FARO
+  battery, 4 h). A unit that would cut into a 10 min reserve drives back to its dock and charges (MiR 52 min,
+  Jackal 4 h). The drone flies 25 min per battery with its two-scanner payload, then returns, lands on its
+  swap station and takes off again after a 3 min automatic swap.
 
 ### Viewer and product models
 
@@ -88,8 +98,9 @@ The web app runs the same mission code in the browser and shows the hangar, the 
 with its manufacturer model, scanner frustums while capturing, laser-scan windows, planned (dashed) and
 driven paths, battery swaps and collisions. Models: UR10e (Universal Robots ROS 2 description, with the
 official joint offsets and an IK solve per scan pose), MiR250 (DFKI mir_robot), Zivid 2+ (zivid-ros),
-Livox Mid-360 and DJI Matrice 350 RTK (manufacturer STEP files). The LIFTKIT column, FARO Focus body and
-FLIR Blackfly S have no public model and are built from their datasheet dimensions.
+Livox Mid-360 and DJI Matrice 350 RTK (manufacturer STEP files). The LIFTKIT column, FARO Focus body,
+FLIR Blackfly S, Clearpath Jackal, FLIR PTU-5 and the swap-station deck are built from their datasheet
+dimensions and moving joints (lift stroke, pan and tilt).
 
 ## 5. Results
 

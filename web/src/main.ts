@@ -165,8 +165,16 @@ function addUnit(id: string, kind: 'ground' | 'drone' | 'tls' | 'crawler', dock:
   else if (kind === 'tls') { const t = tlsUnit(); obj = t.obj; lift = t.setStroke; }
   else if (kind === 'crawler') { const c = crawlerUnit(); obj = c.obj; point = c.point; }
   else { arm = groundUnit(); obj = arm.obj; }
-  obj.position.set(dock[0], dock[1], kind === 'drone' ? dock[2] + 0.3 : 0);
+  obj.position.set(dock[0], dock[1], kind === 'drone' ? dock[2] + 0.75 : 0);
   dynamic.add(obj);
+  if (kind === 'drone') {
+    // battery-swap station deck (a structure in the BOM; the drone lands on it for every swap)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 0.3), new THREE.MeshStandardMaterial({ color: 0x3b3f46, roughness: 0.7 }));
+    deck.position.set(dock[0], dock[1], dock[2] + 0.15);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.55, 32), new THREE.MeshBasicMaterial({ color: 0xf2c200 }));
+    ring.position.set(dock[0], dock[1], dock[2] + 0.305);
+    dynamic.add(deck, ring);
+  }
   const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: kind === 'drone' ? 0xb18cff : kind === 'tls' ? 0x5ee08a : kind === 'crawler' ? 0xf2c200 : 0xf2a541, transparent: true, opacity: 0.55 }));
   pathsGroup.add(pathLine);
   units.set(id, { id, kind, obj, path: [obj.position.x, obj.position.y, obj.position.z + 0.05], pathLine, move: null, status: 'docked', captures: 0, arm, lift, point });
@@ -215,6 +223,7 @@ const at = (e: MissionEvent) => {
     case 'capture': return e.t;
     case 'tlsscan': return e.t0;
     case 'swap': return e.t;
+    case 'charge': return e.t0;
     case 'collision': return e.ev.t;
     case 'progress': return e.simT;
     default: return 0;
@@ -302,6 +311,7 @@ function apply(e: Ev) {
       break;
     }
     case 'swap': { const u = units.get(e.unit); if (u) u.status = 'battery swap'; break; }
+    case 'charge': { const u = units.get(e.unit); if (u) u.status = `charging at dock (${((e.t1 - e.t0) / 60).toFixed(0)} min)`; break; }
     case 'collision': {
       collisionsN++;
       const s = new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8), new THREE.MeshBasicMaterial({ color: 0xff4d4d }));

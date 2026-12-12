@@ -15,6 +15,6 @@ noise:
   max_incidence_deg: 75
   dropout: 0.01
 mass_kg: 0.88
-power: { type: wired, supply: "24 V from host platform", watts: 60 }
+power: { type: wired, supply: "24 V from host platform", watts: 60, avg_watts: 30 }  # 60 W peak during a capture; idle between captures
 price: { usd: 12000, basis: estimate, source: "estimate from Zivid 2+ family list prices (Stemmer Imaging)" }
 model_asset: models/zivid2plus.glb

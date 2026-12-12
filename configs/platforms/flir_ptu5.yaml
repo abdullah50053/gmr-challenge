@@ -3,11 +3,11 @@ make: Teledyne FLIR
 model: PTU-5 pan-tilt unit
 type: pan_tilt
 datasheet_url: https://oem.flir.com/products/ptu-5/
-verified: false
-spec_notes: "Pan 360 deg continuous, tilt +/-90 deg (side mount), resolution 0.005 deg, payload 5 lb top / 6 lb side (Zivid 2+ M60 is 0.88 kg), 150 deg/s pan, 50 deg/s tilt, 12-30 VDC, ~15 cm tall. Absolute accuracy 0.1 deg out of the box; after a kinematic calibration against the pose camera we model a 0.02 deg residual per axis."
-mass_kg: 1.2
-payload_kg: 2.7
+verified: true
+spec_notes: "Pan 360 deg continuous, tilt 90 deg range, resolution 0.005 deg (1/8 step), accuracy 0.1 deg out of the box, payload 2.2 kg top mount (Zivid 2+ M60 is 0.88 kg), 2.1 kg, 158 x 125 x 153 mm, IP67, 12-30 VDC; power 40 W peak, 20 W average, 5 W holding (FLIR PTU-5 product page and user manual). Slew speed depends on payload inertia and is not published; we model 1.5 s per re-point including settle. After a kinematic calibration against the pose camera we model a 0.02 deg residual per axis."
+mass_kg: 2.1
+payload_kg: 2.2
 max_speed_mps: 0
-power: { type: wired, supply: "Jackal 24 V user power", watts: 30 }
+power: { type: wired, supply: "Jackal 24 V user power", watts: 40, avg_watts: 20 }  # 40 W peak, 20 W average (datasheet)
 price: { usd: 4260, basis: list, source: "reseller list price (movitherm.com / oemcameras.com), Dec 2026" }
 model_asset: models/flir_ptu5.glb

@@ -4,7 +4,7 @@ model: RTC360
 category: tls
 datasheet_url: https://leica-geosystems.com/products/laser-scanners/scanners/leica-rtc360
 verified: false
-spec_notes: "2 M pts/s, FOV 360 x 300 deg, range 0.5-130 m, 3D point accuracy 1.9 mm @10 m / 2.9 mm @20 m / 5.3 mm @40 m, range noise 0.4 mm @10 m. Resolution settings 3 / 6 / 12 mm at 10 m."
+spec_notes: "NOT USED in the final system (kept as the evaluated alternative to the FARO Focus Premium Max). 2 M pts/s, FOV 360 x 300 deg, range 0.5-130 m, 3D point accuracy 1.9 mm @10 m / 2.9 mm @20 m / 5.3 mm @40 m, range noise 0.4 mm @10 m. Resolution settings 3 / 6 / 12 mm at 10 m."
 range_m: { min: 0.5, max: 130 }
 pattern: { type: spherical_grid, h_fov_deg: 360, v_min_deg: -60, v_max_deg: 90, points_per_s: 2000000, step_options_deg: [0.0172, 0.0344, 0.0688] }
 noise:

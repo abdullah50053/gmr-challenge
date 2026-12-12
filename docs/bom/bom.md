@@ -21,7 +21,7 @@ Perception sensors: **20 / 20**. Total: **$644,634**
 | Printed in house Coded target sticker, 0.4 m, floor-grade laminate | 5460 | 6 | 32,760 | estimate: large-format floor graphic print cost per sticker, to confirm |  |
 | Printed in house Coded target panel, 1.0 m, aluminium composite | 224 | 60 | 13,440 | estimate: ACM panel print cost, to confirm |  |
 | Fiducial network survey (laser tracker / total station service, ~5,700 targets) | 1 | 18,000 | 18,000 | estimate: metrology service day rates x ~4 days, to confirm | Surveys every target to ~0.5 mm once; the scanners then register to this network. |
-| Charging docks (AMR) | 4 | 4,000 | 16,000 | estimate: MiR charging station list price, to confirm |  |
+| Charging docks (MiR Charge 48V for each MiR250; charger dock for the Jackal) | 4 | 4,000 | 16,000 | estimate: MiR charging station list price, to confirm |  |
 | On-robot compute (industrial PC per mobile unit) | 5 | 2,500 | 12,500 | estimate: fanless i7 IPC list prices, to confirm | Sensor drivers, logging. |
 | Mission computer (workstation, RTX-class GPU) + Wi-Fi 6 APs | 1 | 9,000 | 9,000 | estimate: workstation + 3 enterprise APs, to confirm | Runs detection, planning, registration and fusion. |
 | Fixed-sensor mounts, PoE switch, cabling (8 lidars) | 1 | 4,500 | 4,500 | estimate: brackets + industrial PoE switch + Cat6 runs, to confirm |  |

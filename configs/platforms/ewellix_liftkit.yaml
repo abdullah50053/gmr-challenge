@@ -8,6 +8,6 @@ spec_notes: "Vertical 7th axis for UR cobots, stroke 900 mm (standard option), p
 mass_kg: 45
 payload_kg: 100
 max_speed_mps: 0.05
-power: { type: wired, supply: "AMR 48 V bus via DC-DC", watts: 300 }
+power: { type: wired, supply: "AMR 48 V bus via DC-DC", watts: 300, avg_watts: 60 }  # moves a few % of the time
 price: { usd: 15000, low: 10000, high: 20000, basis: estimate, source: "integrator listings, to confirm" }
 model_asset: models/ewellix_liftkit.glb

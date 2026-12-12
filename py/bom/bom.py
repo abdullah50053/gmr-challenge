@@ -30,7 +30,7 @@ EXTRAS = [
      "notes": "Runs detection, planning, registration and fusion."},
     {"item": "On-robot compute (industrial PC per mobile unit)", "qty": None, "usd": 2500,
      "basis": "estimate", "source": "fanless i7 IPC list prices, to confirm", "notes": "Sensor drivers, logging."},
-    {"item": "Charging docks (AMR)", "qty": None, "usd": 4000,
+    {"item": "Charging docks (MiR Charge 48V for each MiR250; charger dock for the Jackal)", "qty": None, "usd": 4000,
      "basis": "estimate", "source": "MiR charging station list price, to confirm", "notes": ""},
 ]
 
