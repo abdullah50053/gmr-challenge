@@ -42,7 +42,7 @@ function capsuleHits(bvh: MeshBVH, a: number[], b: number[], r: number): [number
     const t = s / n;
     v.set(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
     const hit = bvh.closestPointToPoint(v, tgt, 0, r);
-    if (hit) return [v.x, v.y, v.z];
+    if (hit && hit.distance <= r) return [v.x, v.y, v.z];
   }
   return null;
 }
@@ -61,6 +61,21 @@ export function checkUnit(shape: UnitShape, t: number, targets: { name: string; 
     if (arm) ev.push({ t, unit: shape.unit, part: 'arm', with: name, at: arm });
     const head = capsuleHits(bvh, shape.sensor, shape.sensor, 0.12);
     if (head) ev.push({ t, unit: shape.unit, part: 'sensor_head', with: name, at: head });
+  }
+  return ev;
+}
+
+/** Drone: body as a sphere (rotor disk radius), gimbal + scanner as a capsule from body to sensor. */
+export function checkDrone(unit: string, body: [number, number, number], sensor: [number, number, number] | null, bodyR: number, t: number, targets: { name: string; bvh: MeshBVH }[]): CollisionEvent[] {
+  const ev: CollisionEvent[] = [];
+  for (const { name, bvh } of targets) {
+    v.set(body[0], body[1], body[2]);
+    const hit = bvh.closestPointToPoint(v, tgt, 0, bodyR);
+    if (hit && hit.distance <= bodyR) ev.push({ t, unit, part: 'drone_body', with: name, at: [...body] });
+    if (sensor) {
+      const h = capsuleHits(bvh, body, sensor, 0.08);
+      if (h) ev.push({ t, unit, part: 'gimbal_scanner', with: name, at: h });
+    }
   }
   return ev;
 }

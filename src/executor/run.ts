@@ -10,7 +10,7 @@ import type { Catalog } from '../hw/validate.js';
 import { TruthScene, LABEL_OBJECT } from '../truth/scene.js';
 import { measure } from '../truth/measure.js';
 import { generateRays, rangeSigma } from '../common/sensors.js';
-import { poseFromXYZRPY, perturb, type Pose } from '../common/pose.js';
+import { poseFromXYZRPY, perturbAbout, type Pose } from '../common/pose.js';
 import { Rng } from '../common/rng.js';
 import { scanToPoints } from '../common/scan.js';
 import { PointFusion } from '../pipeline/fusion.js';
@@ -53,7 +53,7 @@ export function runSystem(hangar: TriMesh, object: TriMesh, sys: SystemSpec, cat
     const truePose: Pose = poseFromXYZRPY(x, y, z, r * D2R, p * D2R, yw * D2R);
     // Pose estimate a real installation has: surveyed mount + target resection, with error.
     const c = opt.fixedCalib;
-    const estPose = perturb(
+    const estPose = perturbAbout(
       truePose,
       [rng.gauss(c.r_deg * D2R), rng.gauss(c.r_deg * D2R), rng.gauss(c.r_deg * D2R)],
       [rng.gauss(c.t_m), rng.gauss(c.t_m), rng.gauss(c.t_m)],

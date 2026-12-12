@@ -97,3 +97,11 @@ export function normalize(v: [number, number, number]): [number, number, number]
 export function cross(a: [number, number, number], b: [number, number, number]): [number, number, number] {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
+
+/** Rotate a pose about its OWN origin by small world-frame angles w, then translate by world d.
+ *  (perturb() rotates about the world origin, which is right inside PnP's update but wrong as
+ *  a noise model for a sensor far from the origin.) */
+export function perturbAbout(p: Pose, w: [number, number, number], d: [number, number, number]): Pose {
+  const r = perturb({ R: p.R, t: new Float64Array(3) }, w, [0, 0, 0]);
+  return { R: r.R, t: new Float64Array([p.t[0] + d[0], p.t[1] + d[1], p.t[2] + d[2]]) };
+}

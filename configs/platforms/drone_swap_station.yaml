@@ -1,0 +1,12 @@
+id: drone_swap_station
+make: Hextronics
+model: Atlas (automated battery-swap station for DJI enterprise drones) or equivalent
+type: mount
+datasheet_url: https://www.hextronics.tech/
+verified: false
+spec_notes: "Autonomous landing pad with robotic battery swap (~3 min) and charging bay; keeps the drone fully autonomous (no human battery swaps). Placed against a wall."
+mass_kg: 150
+payload_kg: 0
+power: { type: wired, supply: "230 V AC", watts: 1500 }
+price: { usd: 60000, low: 40000, high: 90000, basis: quote_required, source: "no public price; estimate from drone-in-a-box station prices, to confirm" }
+model_asset: models/drone_station.glb

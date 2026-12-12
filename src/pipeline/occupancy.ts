@@ -91,6 +91,23 @@ export class OccupancyGrid {
   }
 
   /** All cells within radius of a point are known free (clearance check). */
+  /** Like ballFree, but also rejects any cell that ever returned a hit: thin structure (beams,
+   *  cables) can be out-voted by rays passing beside it, so a flying robot stays clear of it. */
+  ballClear(x: number, y: number, z: number, radius: number): boolean {
+    const r = Math.ceil(radius / this.res);
+    const i0 = this.ix(x), j0 = this.iy(y), k0 = this.iz(z);
+    for (let k = k0 - r; k <= k0 + r; k++)
+      for (let j = j0 - r; j <= j0 + r; j++)
+        for (let i = i0 - r; i <= i0 + r; i++) {
+          const [cx, cy, cz] = this.center(i, j, k);
+          if ((cx - x) ** 2 + (cy - y) ** 2 + (cz - z) ** 2 > (radius + this.res) ** 2) continue;
+          if (cz < 0) continue;
+          if (this.state(i, j, k) !== FREE) return false;
+          if (this.hits[this.idx(i, j, k)] > 0) return false;
+        }
+    return true;
+  }
+
   ballFree(x: number, y: number, z: number, radius: number): boolean {
     const r = Math.ceil(radius / this.res);
     const i0 = this.ix(x), j0 = this.iy(y), k0 = this.iz(z);
