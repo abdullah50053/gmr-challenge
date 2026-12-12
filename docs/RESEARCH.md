@@ -60,4 +60,42 @@ wings), we added one crawler:
 
 ## 4. Results
 
-*(filled in below from the batch run)*
+Same 18 random test objects, one seed, no per-object tuning:
+
+| System | Cost | Coverage @3 mm | @100 mm | Mean time | RMS |
+|---|---|---|---|---|---|
+| 2 arm units + drone + 2 laser scanners | $734k | 78.9% | 94.9% | 28 min | 1.16 mm |
+| 1 arm unit + drone + 2 laser scanners | $599k | 77.0% | 93.4% | 33 min | 1.01 mm |
+| **1 arm unit + crawler + drone + 2 laser scanners** | **$646k** | **82.0%** | **95.5%** | 38 min | 1.11 mm |
+
+Largest gains: aircraft-like 73.4% → 93.7% and 71.4% → 94.7%, table with undercut 54.6% → 71.4%,
+scaled 787 70.1% → 80.1% and 85.3% → 90.6%. The crawler's median pose error was 1.7 mm (arm units
+0.7 mm, drone 1.4 mm).
+
+The cost is time: the crawler makes several hundred small captures on an aircraft, so the mean mission
+grows from 28 to 38 min (field mean 48 min). We kept it because coverage carries 30% of the score
+against time's 20%, and because it is cheaper than the second arm unit it replaced.
+
+Two findings along the way:
+
+- **One body camera was not enough.** With far targets in only one direction, depth is weak: 64% of the
+  crawler's captures failed the pose gate. A second camera at 90° cut rejections to 5%.
+- **Rig calibration matters at range.** A 0.01° error between the two cameras is 5–8 mm at the far wall
+  and biased poses by ~7 mm. We model the rig as calibrated at the dock against the surveyed wall network
+  (0.002°), which brought the median error to 1.7 mm.
+
+## Sources
+
+- Southampton review of robotics-aided aircraft inspection toward the smart hangar (Aeronautical Journal, 2025): https://eprints.soton.ac.uk/510155/
+- US Air Force / Asylon MARIA at Robins AFB (drone + quadruped): https://www.airandspaceforces.com/robins-air-force-depot-humanoid-robots-faster-aircraft-inspections/ and https://aviationweek.com/mro/emerging-technologies/us-air-force-pairs-robot-dogs-drones-aircraft-inspections
+- Lockheed Martin F-35 drone-mounted metrology: https://www.designworldonline.com/drone-mounted-inspection-breaks-barriers-for-f-35/ and https://www.aerospacetestinginternational.com/news/defense/f-35-assembly-inspected-by-drones.html
+- Air-Cobot: https://en.wikipedia.org/wiki/Air-Cobot
+- Quality inspection system patents (entryway scanners + under-aircraft scanner): https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/10408606 and .../10663292
+- SpaceX laser tracker metrology (job listings, Verisurf): https://www.verisurf.com/blog/article/spacex-demands-precise-positioning/
+- NASA photogrammetry and structured light on SLS/Orion: https://blogs.nasa.gov/Rocketology/tag/3-d-structured-light-scanning/ ; KSC Optics Field Metrology Lab: https://www.nasa.gov/kennedy/partnerships/opticsfieldmetrologylaboratoryofml/
+- Nikon APDIS laser radar datasheet: https://industry.nikon.com/en-gb/products/laser-radar/apdis-mv4x0/
+- Leica AT960 / LAS-20-8 / robot cells: https://hexagon.com/products/leica-absolute-tracker-at960
+- Airbus Advanced Inspection Drone and robots in MRO: https://www.aerosociety.com/news/flying-clinging-and-crawling-using-robots-in-mro/
+- Donecle drone inspections: https://aviationweek.com/air-transport/maintenance-training/jal-begins-testing-donecle-drones-aircraft-inspections
+- Smart hangar localisation techno-economics: https://arxiv.org/pdf/2509.20229
+- Clearpath Jackal: https://clearpathrobotics.com/jackal-small-unmanned-ground-vehicle/ ; FLIR PTU-5: https://oem.flir.com/products/ptu-5/ ; Zivid 2+ M60: https://www.zivid.com/zivid-2-plus-m60

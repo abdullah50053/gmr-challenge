@@ -25,7 +25,8 @@ units only fill gaps. The mission also stops itself when new coverage dries up.
 |---|---|---|
 | Search + coarse map | 8 × Livox Mid-360 (fixed: under the 6 m catwalks, on the crane runway beams) | 8 |
 | Bulk surface | 2 × FARO Focus Premium Max on MiR250 + Ewellix LIFTKIT | 2 |
-| Detail | 2 × (MiR250 + LIFTKIT + UR10e) with Zivid 2+ LR110 + FLIR Blackfly S pose camera + mast Mid-360 | 6 |
+| Detail | 1 × (MiR250 + LIFTKIT + UR10e) with Zivid 2+ LR110 + FLIR Blackfly S pose camera + mast Mid-360 | 3 |
+| Undersides | Clearpath Jackal + FLIR PTU-5 with Zivid 2+ M60 looking up + two Blackfly S body pose cameras (forward, left) | 3 |
 | Heights | DJI M350 RTK with a downward and an upward gimbal, each Zivid 2+ LR110 + pose camera; Hextronics battery-swap station | 4 |
 | Reference | ~5,700 surveyed coded targets (floor stickers, wall and roof panels): not sensors | 0 |
 
@@ -95,11 +96,19 @@ All numbers come from our scorer, which reproduces GMR's published sample result
 | System | Mean coverage @3 mm | Mean coverage @100 mm | Mean sim time | Mean RMS |
 |---|---|---|---|---|
 | Arm units + drone (no laser scanners) | 73.4% | 94.3% | 85 min | 1.78 mm |
-| **Final: + 2 stop-and-go laser scanners, auto-stop** | **78.9%** | **94.9%** | **28 min** (max 51) | **1.16 mm** |
+| + 2 stop-and-go laser scanners, auto-stop (2 arm units) | 78.9% | 94.9% | 28 min (max 51) | 1.16 mm |
+| Same with 1 arm unit (cost cut, $599k) | 77.0% | 93.4% | 33 min | 1.01 mm |
+| **Final: 1 arm unit + underbody crawler ($646k)** | **82.0%** | **95.5%** | **38 min** (max 75) | **1.11 mm** |
 
 Full-size 787 (2,128 m² of surface): **74.0% within 3 mm, 94.4% within 100 mm, RMS 1.4 mm, 95 min**
 (the arm-and-drone system covered 49% / 80% and hit the 3 h limit). For reference, the published field
 mean is 73.8% coverage within 100 mm, 8.2 mm RMS and 48 min.
+
+What the underbody crawler changed (see `docs/RESEARCH.md` for the industry survey that led to it):
+by the time the laser scanners were in, tops and sides were 94–100% covered and nearly all remaining loss was on
+down-facing surfaces. The crawler scans them from below: aircraft-like objects 73% → 94% and 71% → 95%,
+scaled 787 70% → 80% and 85% → 91%, table with undercut 55% → 71%. It costs less than the second arm
+unit it replaced, but adds about 10 min of mean mission time.
 
 What the laser scanners changed: large surfaces are covered in a few minutes, so the arm and drone units
 spend their time only on pockets, edges and tops. Tank on stand 62% → 81% (82 → 19 min), overhang frame
@@ -107,5 +116,7 @@ spend their time only on pockets, edges and tops. Tank on stand 62% → 81% (82 
 
 ## 6. Limitations and honest notes
 
-- Faces resting on the floor and undersides lower than the Zivid's 0.5 m minimum range cannot be scanned by any unit.
+- Faces resting on the floor, and undersides with less than ~0.6 m of clearance below them (a shelf 0.2 m off the floor), cannot be scanned by any unit.
+- The crawler's scanner reaches undersides up to ~1.5 m; higher bellies and wings are left to the laser scanners and the drone's upward head.
+- Small parts vary by seed (67–89% at 3 mm on the small bracket): only a handful of arm captures are made, and a few pose rejections change the result.
 - Some prices are estimates from reseller listings (marked in the BOM) where no list price is published.

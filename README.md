@@ -16,7 +16,7 @@ Requires Node 20+ (and Python 3.11+ only for scoring, batches and the BOM).
 
 ```bash
 npm ci
-npm run sim -- --object assets/sample/b787_10.stl --system configs/systems/baseline_2u1d2t.yaml --out runs/787/scan.ply
+npm run sim -- --object assets/sample/b787_10.stl --system configs/systems/baseline_1u1d2t1c.yaml --out runs/787/scan.ply
 ```
 
 The run prints progress and writes `scan.ply` (binary little-endian, `float x y z`, metres, hangar
@@ -40,7 +40,7 @@ starts a built-in sample straight away.
 
 ```bash
 npm run check        # firewall + typecheck + lint + tests
-npm run validate -- configs/systems/baseline_2u1d2t.yaml   # sensor cap, mounts, catalog
+npm run validate -- configs/systems/baseline_1u1d2t1c.yaml   # sensor cap, mounts, catalog
 ```
 
 ### Scoring and experiments (Python)
@@ -49,22 +49,26 @@ npm run validate -- configs/systems/baseline_2u1d2t.yaml   # sensor cap, mounts,
 python3 -m venv .venv && .venv/bin/pip install -r py/requirements.txt
 .venv/bin/python -m py.score.score --object obj.stl --ply scan.ply           # coverage @3 mm / 100 mm, RMS
 .venv/bin/python -m py.objgen.generate --n 18 --seed 1 --out objects/train    # random test objects
-.venv/bin/python -m py.experiments.batch --system configs/systems/baseline_2u1d2t.yaml --objects objects/train --out runs/exp/NAME
-.venv/bin/python -m py.bom.bom --system configs/systems/baseline_2u1d2t.yaml --out docs/bom
+.venv/bin/python -m py.experiments.batch --system configs/systems/baseline_1u1d2t1c.yaml --objects objects/train --out runs/exp/NAME
+.venv/bin/python -m py.bom.bom --system configs/systems/baseline_1u1d2t1c.yaml --out docs/bom
 ```
 
 The scorer reproduces GMR's published sample numbers (0.13% at 3 mm, 10.9% at 100 mm), so we use
 it as a proxy for the judges' metric.
 
-## The system (baseline_2u1d2t, 20 perception sensors)
+## The system (baseline_1u1d2t1c, 20 perception sensors, $646k)
 
 | Tier | Hardware | Job |
 |---|---|---|
 | Search + coarse map | 8 × Livox Mid-360, fixed under the catwalks and on the crane runway beams | Find the object (any size, any pose) in seconds and build the occupancy map for safe planning |
 | Bulk surface | 2 × FARO Focus Premium Max on MiR250 + Ewellix LIFTKIT | Stop-and-go laser scans: tens of m² per stop at ~3 mm spacing; pose from surveyed targets |
-| Detail and gaps | 2 × MiR250 + LIFTKIT + UR10e with a Zivid 2+ LR110 and a back-facing pose camera (+ mast Mid-360) | Sub-millimetre scans of pockets, edges and what the laser scanner cannot see |
-| Heights | 1 × DJI M350 RTK with two gimbals (down and up), each a Zivid 2+ LR110 + pose camera; battery-swap station | Tops and undersides out of ground reach (up to ~17 m) |
+| Detail and gaps | 1 × MiR250 + LIFTKIT + UR10e with a Zivid 2+ LR110 and a back-facing pose camera (+ mast Mid-360) | Sub-millimetre scans of pockets, edges and what the laser scanner cannot see |
+| Undersides | 1 × Clearpath Jackal + FLIR PTU-5 with a Zivid 2+ M60 looking up and two body pose cameras (forward, left) | Drives under wings, bellies and tables (≥ 0.6 m clearance) and scans them from below; pose from the wall target panels |
+| Heights | 1 × DJI M350 RTK with two gimbals (down and up), each a Zivid 2+ LR110 + pose camera; battery-swap station | Tops out of ground reach (up to ~17 m) |
 | Global reference | Surveyed coded targets on the floor, walls and roof (not sensors) | Every scan gets an absolute 1–2 mm pose, so nothing drifts across a 60 m object |
+
+Mean over 18 random test objects: **82.0% coverage within 3 mm, 95.5% within 100 mm, 1.11 mm RMS,
+38 min**. Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
 
 ## How it works
 
