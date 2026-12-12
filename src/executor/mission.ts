@@ -52,7 +52,7 @@ export type MissionEvent =
   | { type: 'roi'; min: number[]; max: number[] }
   | { type: 'points'; t: number; xyz: Float32Array; precise: boolean }
   | { type: 'move'; unit: string; t0: number; t1: number; path: number[][] }
-  | { type: 'capture'; unit: string; t: number; sensorT: number[]; sensorR: number[]; base: number[]; head: number; ok: boolean; product: string }
+  | { type: 'capture'; unit: string; t: number; sensorT: number[]; sensorR: number[]; base: number[]; head: number; ok: boolean; product: string; stroke: number }
   | { type: 'swap'; unit: string; t: number }
   | { type: 'collision'; ev: CollisionEvent }
   | { type: 'progress'; simT: number; captures: number; fused: number; wall: number };
@@ -795,7 +795,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     u.sensorEst = [sp[0], sp[1], sp[2]];
     u.captures++;
     stats.captures++;
-    emit({ type: 'capture', unit: u.id, t: u.clock, sensorT: [...trueSensor.t], sensorR: [...trueSensor.R], base: u.kind === 'drone' ? [...u.body] : [...u.trueBase], head: v.head ?? 0, ok: pnpOk || !hd.poseCam, product: hd.zivid.spec.id });
+    emit({ type: 'capture', unit: u.id, t: u.clock, sensorT: [...trueSensor.t], sensorR: [...trueSensor.R], base: u.kind === 'drone' ? [...u.body] : [...u.trueBase], head: v.head ?? 0, ok: pnpOk || !hd.poseCam, product: hd.zivid.spec.id, stroke: v.stroke });
     if (stats.captures % 10 === 0) emit({ type: 'progress', simT: u.clock, captures: stats.captures, fused: fusion.size, wall: (performance.now() - wall0) / 1000 });
     let objHits = 0;
     for (let i = 0; i < truthLabels.length; i++) if (truthLabels[i] === LABEL_OBJECT) objHits++;
@@ -824,11 +824,12 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const r = surf.res;
     const filter = (x: number, y: number, z: number, q: number) => {
       if (q < lidarClass) return true;
-      for (let dx = -r; dx <= r; dx += r)
-        for (let dy = -r; dy <= r; dy += r)
-          for (let dz = -r; dz <= r; dz += r) {
+      // a coarse point near any precise surface is noise there (it only adds RMS error)
+      for (let dx = -2 * r; dx <= 2 * r; dx += r)
+        for (let dy = -2 * r; dy <= 2 * r; dy += r)
+          for (let dz = -2 * r; dz <= 2 * r; dz += r) {
             const id = surf.get(x + dx, y + dy, z + dz);
-            if (id >= 0 && surf.precise[id] >= 20) return false;
+            if (id >= 0 && surf.precise[id] >= 3) return false;
           }
       return true;
     };

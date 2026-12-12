@@ -77,9 +77,33 @@ observations of targets, the surveyed target list, our own hardware specs and th
 - Collisions (object, hangar, other robots) are checked along every path and at every pose, logged with time
   and parts, and shown in the viewer.
 
+### Viewer and product models
+
+The web app runs the same mission code in the browser and shows the hangar, the fiducials, every robot
+with its manufacturer model, scanner frustums while capturing, laser-scan windows, planned (dashed) and
+driven paths, battery swaps and collisions. Models: UR10e (Universal Robots ROS 2 description, with the
+official joint offsets and an IK solve per scan pose), MiR250 (DFKI mir_robot), Zivid 2+ (zivid-ros),
+Livox Mid-360 and DJI Matrice 350 RTK (manufacturer STEP files). The LIFTKIT column, FARO Focus body and
+FLIR Blackfly S have no public model and are built from their datasheet dimensions.
+
 ## 5. Results
 
-*(filled in from the final batch run)*
+All numbers come from our scorer, which reproduces GMR's published sample result (0.13% at 3 mm,
+10.9% at 100 mm). Objects: 18 random test objects (6 families × 3 sizes, random pose and position; see
+`py/objgen`) plus GMR's full-size 787 sample. One seed, no per-object tuning.
+
+| System | Mean coverage @3 mm | Mean coverage @100 mm | Mean sim time | Mean RMS |
+|---|---|---|---|---|
+| Arm units + drone (no laser scanners) | 73.4% | 94.3% | 85 min | 1.78 mm |
+| **Final: + 2 stop-and-go laser scanners, auto-stop** | **78.9%** | **94.9%** | **28 min** (max 51) | **1.16 mm** |
+
+Full-size 787 (2,128 m² of surface): **74.0% within 3 mm, 94.4% within 100 mm, RMS 1.4 mm, 95 min**
+(the arm-and-drone system covered 49% / 80% and hit the 3 h limit). For reference, the published field
+mean is 73.8% coverage within 100 mm, 8.2 mm RMS and 48 min.
+
+What the laser scanners changed: large surfaces are covered in a few minutes, so the arm and drone units
+spend their time only on pockets, edges and tops. Tank on stand 62% → 81% (82 → 19 min), overhang frame
+51% → 88% (118 → 36 min), scaled 787 75% → 85% (182 → 46 min).
 
 ## 6. Limitations and honest notes
 

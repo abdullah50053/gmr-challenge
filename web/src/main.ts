@@ -267,7 +267,7 @@ function apply(e: Ev) {
         u.obj.position.set(e.base[0], e.base[1], u.kind === 'drone' ? e.base[2] : 0);
         if (u.kind === 'ground') {
           u.obj.rotation.z = Math.atan2(e.sensorT[1] - e.base[1], e.sensorT[0] - e.base[0]);
-          u.arm?.reach(e.sensorT, e.sensorR, (e as any).stroke ?? Math.min(0.9, Math.max(0, e.sensorT[2] - 1.6)));
+          u.arm?.reach(e.sensorT, e.sensorR, e.stroke ?? Math.min(0.9, Math.max(0, e.sensorT[2] - 1.6)));
         }
         extendPath(u, [e.base[0], e.base[1], e.base[2]]);
         u.captures++;
