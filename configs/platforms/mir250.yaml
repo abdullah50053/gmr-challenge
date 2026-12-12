@@ -3,7 +3,7 @@ make: Mobile Industrial Robots (Teradyne)
 model: MiR250
 type: amr
 datasheet_url: https://www.mobile-industrial-robots.com/solutions/robots/mir250
-verified: false
+verified: true
 spec_notes: "800 x 580 x 300 mm, payload 250 kg, max speed 2.0 m/s (operated at 0.8 m/s near the object), built-in safety scanners and 3D cameras count as part of the product. Localisation accuracy +/- ~20 mm (modelled)."
 mass_kg: 97
 payload_kg: 250

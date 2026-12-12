@@ -3,7 +3,7 @@ make: Zivid
 model: Zivid 2+ M60
 category: structured_light
 datasheet_url: https://www.zivid.com/zivid-2-plus-m60
-verified: false
+verified: true
 spec_notes: "5 MP, focus distance 600 mm, recommended working distance 300-1100 mm, FOV 570 x 460 mm at 600 mm (Zivid product page / compare page, Dec 2026), spatial resolution 0.24 mm at 600 mm. Used looking up from the underbody crawler."
 range_m: { min: 0.3, max: 1.1 }
 pattern: { type: pinhole, h_fov_deg: 50.8, v_fov_deg: 42.0, width_px: 2448, height_px: 2048, capture_s: 0.6 }

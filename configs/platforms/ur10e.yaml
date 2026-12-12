@@ -3,7 +3,7 @@ make: Universal Robots
 model: UR10e
 type: arm
 datasheet_url: https://www.universal-robots.com/products/ur10e/
-verified: false
+verified: true
 spec_notes: "Reach 1300 mm, payload 12.5 kg, repeatability +/-0.05 mm, joint range +/-360 deg, max joint speed 120 deg/s (base, shoulder) and 180 deg/s (others)."
 mass_kg: 33.5
 payload_kg: 12.5
@@ -16,6 +16,6 @@ joints:
   - { name: wrist_2, min_deg: -360, max_deg: 360, max_speed_dps: 180 }
   - { name: wrist_3, min_deg: -360, max_deg: 360, max_speed_dps: 180 }
 power: { type: wired, supply: "AMR 48 V bus via UR e-Series DC controller", watts: 615 }
-price: { usd: 52000, low: 30000, high: 60000, basis: estimate, source: "UR distributor and secondhand listings, to confirm" }
+price: { usd: 44636, low: 42000, high: 48623, basis: list, source: "Vention parts library list price for a new UR10e (PR-UR-010-0000), Dec 2026" }
 model_asset: models/ur10e.glb
 urdf: urdf/ur10e.urdf

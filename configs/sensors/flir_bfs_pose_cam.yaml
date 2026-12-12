@@ -1,10 +1,10 @@
 id: flir_bfs_pose_cam
 make: Teledyne FLIR
-model: Blackfly S BFS-PGE-123S6M-C + 6 mm wide-angle lens
+model: Blackfly S BFS-PGE-122S6M-C + 6 mm wide-angle lens
 category: pose_camera
-datasheet_url: https://www.flir.com/products/blackfly-s-gige/?model=BFS-PGE-123S6M-C
-verified: false
-spec_notes: "12.3 MP mono (4096 x 3000, 3.45 um pixels), with a ~6 mm C-mount lens HFOV ~98 deg. Mounted on the wrist facing away from the Zivid and tilted down, so it sees floor and wall/roof targets while the Zivid faces the object. Simulation study: median 0.63 mm / p90 1.6 mm sensor-pose point error with 0.4 m floor targets every 1 m. Reads coded targets for absolute pose (PnP). Modelled with 0.3 px corner noise."
+datasheet_url: https://www.flir.com/products/blackfly-s-gige/?model=BFS-PGE-122S6M-C
+verified: true
+spec_notes: "12.3 MP mono Sony IMX304 global shutter (4096 x 3000, 3.45 um pixels), with a ~6 mm C-mount lens HFOV ~98 deg. Mounted on the wrist facing away from the Zivid and tilted down, so it sees floor and wall/roof targets while the Zivid faces the object. Simulation study: median 0.63 mm / p90 1.6 mm sensor-pose point error with 0.4 m floor targets every 1 m. Reads coded targets for absolute pose (PnP). Modelled with 0.3 px corner noise."
 range_m: { min: 0.5, max: 40 }
 pattern: { type: pinhole, h_fov_deg: 98.0, v_fov_deg: 80.0, width_px: 4096, height_px: 3000, capture_s: 0.05 }
 noise:
@@ -12,5 +12,5 @@ noise:
   angular_sigma_deg: 0
 mass_kg: 0.09
 power: { type: wired, supply: "PoE from host platform", watts: 3 }
-price: { usd: 1700, basis: distributor, source: "FLIR / Edmund Optics camera + lens list prices, to confirm" }
+price: { usd: 2400, low: 2200, high: 2700, basis: list, source: "BFS-PGE-122S6M-C $2,019 (Teledyne / Loretech list, Dec 2026) + ~6 mm C-mount wide-angle lens ~$380 (estimate)" }
 model_asset: models/flir_blackfly_s.glb

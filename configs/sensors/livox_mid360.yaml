@@ -3,7 +3,7 @@ make: Livox
 model: Mid-360
 category: lidar
 datasheet_url: https://www.livoxtech.com/mid-360/specs
-verified: false
+verified: true
 spec_notes: "FOV 360 x (-7..52) deg, 200k pts/s, range 40 m @10% / 70 m @80% reflectivity, range precision (1 sigma) <=2 cm @10 m, angular precision <0.15 deg. Noise modelled pessimistically (realistic tolerance)."
 range_m: { min: 0.1, max: 40 }
 pattern: { type: nonrepetitive, h_fov_deg: 360, v_min_deg: -7, v_max_deg: 52, points_per_s: 200000 }
@@ -14,5 +14,5 @@ noise:
   dropout: 0.02
 mass_kg: 0.265
 power: { type: wired, supply: "PoE/12 V via 1-to-3 splitter cable", watts: 6.5 }
-price: { usd: 749, basis: list, source: "store.dji.com / livoxtech.com list price" }
+price: { usd: 979, basis: list, source: "store.dji.com list price, Dec 2026 (was $749 at launch)" }
 model_asset: models/livox_mid360.glb
