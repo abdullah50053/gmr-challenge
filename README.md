@@ -57,7 +57,7 @@ python3 -m venv .venv && .venv/bin/pip install -r py/requirements.txt
 The scorer reproduces GMR's published sample numbers (0.13% at 3 mm, 10.9% at 100 mm), so we use
 it as a proxy for the judges' metric.
 
-## The system (baseline_1u1d2t1c, 20 perception sensors, $646k)
+## The system (baseline_1u1d2t1c, 20 perception sensors, $644,634)
 
 | Tier | Hardware | Job |
 |---|---|---|
@@ -68,8 +68,8 @@ it as a proxy for the judges' metric.
 | Heights | 1 × DJI M350 RTK with two gimbals (down and up), each a Zivid 2+ LR110 + pose camera; battery-swap station | Tops out of ground reach (up to ~17 m) |
 | Global reference | Surveyed coded targets on the floor, walls and roof (not sensors) | Every scan gets an absolute 1–2 mm pose, so nothing drifts across a 60 m object |
 
-Mean over 18 random test objects: **82.0% coverage within 3 mm, 95.5% within 100 mm, 1.11 mm RMS,
-38 min**. Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
+Mean over 18 random test objects: **82.7% coverage within 3 mm, 95.0% within 100 mm, 1.03 mm RMS,
+39 min**. GMR's full-size 787 sample: **74.6% within 3 mm, 92.6% within 100 mm, 1.30 mm RMS, 92 min**. Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
 
 ## How it works
 

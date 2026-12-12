@@ -102,17 +102,20 @@ All numbers come from our scorer, which reproduces GMR's published sample result
 | Arm units + drone (no laser scanners) | 73.4% | 94.3% | 85 min | 1.78 mm |
 | + 2 stop-and-go laser scanners, auto-stop (2 arm units) | 78.9% | 94.9% | 28 min (max 51) | 1.16 mm |
 | Same with 1 arm unit (cost cut, $599k) | 77.0% | 93.4% | 33 min | 1.01 mm |
-| **Final: 1 arm unit + underbody crawler ($646k)** | **82.0%** | **95.5%** | **38 min** (max 75) | **1.11 mm** |
+| **Final: 1 arm unit + underbody crawler ($644,634)** | **82.7%** | **95.0%** | **39 min** (max 69) | **1.03 mm** |
 
-Full-size 787 (2,128 m² of surface): **74.0% within 3 mm, 94.4% within 100 mm, RMS 1.4 mm, 95 min**
-(the arm-and-drone system covered 49% / 80% and hit the 3 h limit). For reference, the published field
+Earlier rows were run before two datasheet corrections (Zivid LR110 working range 0.7–1.7 m, Zivid 2+ M60 field of view) and a navigation fix; the final row uses the corrected configs and final code.
+
+Full-size 787 (2,128 m² of surface), final system: **74.6% within 3 mm, 92.6% within 100 mm, RMS 1.30 mm, 92 min**
+(the arm-and-drone system covered 49% / 80% and hit the 3 h limit). The crawler adds little on the real 787:
+its belly and wings are 2–5 m up, above the crawler's ~1.5 m reach, and are covered by the laser scanners and drone. For reference, the published field
 mean is 73.8% coverage within 100 mm, 8.2 mm RMS and 48 min.
 
 What the underbody crawler changed (see `docs/RESEARCH.md` for the industry survey that led to it):
 by the time the laser scanners were in, tops and sides were 94–100% covered and nearly all remaining loss was on
 down-facing surfaces. The crawler scans them from below: aircraft-like objects 73% → 94% and 71% → 95%,
-scaled 787 70% → 80% and 85% → 91%, table with undercut 55% → 71%. It costs less than the second arm
-unit it replaced, but adds about 10 min of mean mission time.
+scaled 787 70% → 78% and 85% → 91%, table with undercut 55% → 70%. It costs less than the second arm
+unit it replaced, but adds about 11 min of mean mission time (28 → 39 min; field mean 48 min).
 
 What the laser scanners changed: large surfaces are covered in a few minutes, so the arm and drone units
 spend their time only on pockets, edges and tops. Tank on stand 62% → 81% (82 → 19 min), overhang frame
