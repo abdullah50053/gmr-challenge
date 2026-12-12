@@ -1,0 +1,6 @@
+{
+  "buildCommand": "npm run web:build",
+  "outputDirectory": "web/dist",
+  "installCommand": "npm ci",
+  "framework": null
+}

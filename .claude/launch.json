@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "web", "runtimeExecutable": "npm", "runtimeArgs": ["run", "web"], "port": 5173 },
+    { "name": "web-attach", "url": "http://localhost:5180", "port": 5180 }
+  ]
+}

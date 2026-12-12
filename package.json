@@ -11,7 +11,10 @@
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run firewall && npm run typecheck && npm run lint && npm run test"
+    "check": "npm run firewall && npm run typecheck && npm run lint && npm run test",
+    "web": "vite --config web/vite.config.ts",
+    "web:build": "vite build --config web/vite.config.ts",
+    "web:preview": "vite preview --config web/vite.config.ts --port 4173"
   },
   "engines": {
     "node": ">=20"

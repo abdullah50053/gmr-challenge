@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hangar Scan Sim</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <aside id="panel">
+      <header>
+        <h1>Hangar Scan Sim</h1>
+        <p class="sub">Autonomous search + metrology scan of an unknown object in an 80 × 72 m hangar</p>
+      </header>
+
+      <section>
+        <label class="drop" id="drop">
+          <input type="file" id="stl" accept=".stl" hidden />
+          <span id="dropText">Drop an object STL here, or click to choose</span>
+        </label>
+        <div class="row">
+          <label for="sample">…or a sample</label>
+          <select id="sample">
+            <option value="">choose…</option>
+            <option value="small_bracket">small bracket (0.4 m)</option>
+            <option value="machined_block">machined block</option>
+            <option value="tank_on_stand">tank on stand</option>
+            <option value="overhang_frame">overhang frame (7 m tall)</option>
+            <option value="aircraft_like">aircraft-like (9 m)</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="system">System</label>
+          <select id="system"></select>
+        </div>
+        <details>
+          <summary>Run settings</summary>
+          <div class="row"><label for="seed">Seed</label><input id="seed" type="number" value="1" /></div>
+          <div class="row"><label for="maxSim">Max sim time (min)</label><input id="maxSim" type="number" value="180" /></div>
+          <div class="row"><label for="maxWall">Max compute time (s)</label><input id="maxWall" type="number" value="3600" /></div>
+          <div class="row"><label for="decimate">Scanner ray decimation</label><input id="decimate" type="number" value="6" /></div>
+        </details>
+        <button id="run" disabled>Run mission</button>
+      </section>
+
+      <section>
+        <div class="row">
+          <label>Playback</label>
+          <div class="seg" id="speed">
+            <button data-s="1">1×</button><button data-s="10">10×</button><button data-s="60" class="on">60×</button><button data-s="600">600×</button><button data-s="Infinity">Max</button>
+          </div>
+        </div>
+        <div class="row"><label for="bg">Background mode (render at end)</label><input id="bg" type="checkbox" /></div>
+        <div class="row toggles">
+          <label><input type="checkbox" id="showObj" checked /> object</label>
+          <label><input type="checkbox" id="showFrust" checked /> frustums</label>
+          <label><input type="checkbox" id="showPaths" checked /> paths</label>
+          <label><input type="checkbox" id="showFid" /> fiducials</label>
+        </div>
+      </section>
+
+      <section class="stats">
+        <div><span>Sim clock</span><b id="sClock">–</b></div>
+        <div><span>Captures</span><b id="sCaps">0</b></div>
+        <div><span>Fused points</span><b id="sPts">0</b></div>
+        <div><span>Collisions</span><b id="sCol">0</b></div>
+        <div><span>Compute time</span><b id="sWall">–</b></div>
+        <div><span>Status</span><b id="sStatus">idle</b></div>
+      </section>
+      <div id="units"></div>
+
+      <section id="out" hidden>
+        <button id="dlPly">Download scan.ply</button>
+        <button id="dlLog" class="ghost">Download run log (poses, paths, collisions)</button>
+      </section>
+
+      <pre id="log"></pre>
+    </aside>
+    <main id="view"></main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
