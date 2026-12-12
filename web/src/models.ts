@@ -268,3 +268,46 @@ export function droneUnit(): THREE.Group {
 export function fixedLidar(): THREE.Group {
   return product('mid360');
 }
+
+/** Clearpath Jackal J100 (508 x 430 x 250 mm, built from its datasheet dimensions) + FLIR PTU-5 +
+ *  Zivid 2+ M60 on the tilt bracket + two body pose cameras (forward, left) */
+export function crawlerUnit(): { obj: THREE.Group; point: (R: number[]) => void } {
+  const obj = new THREE.Group();
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.13), mat(0xf2c200));
+  chassis.position.z = 0.135;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.3, 0.04), mat(0x2a2d33));
+  top.position.z = 0.22;
+  obj.add(chassis, top);
+  for (const sx of [-1, 1])
+    for (const sy of [-1, 1]) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 24), mat(0x1c1c1c, 0.8));
+      w.position.set(sx * 0.13, sy * 0.185, 0.1);
+      obj.add(w);
+    }
+  // PTU-5: pan base + tilt yoke (~150 mm tall)
+  const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.07, 24), mat(0x3b3f46));
+  pan.rotation.x = Math.PI / 2;
+  pan.position.z = 0.275;
+  const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.08), mat(0x50555c));
+  yoke.position.z = 0.35;
+  obj.add(pan, yoke);
+  const head = new THREE.Group();
+  head.position.z = 0.4;
+  const zivid = product('zivid2plus');
+  head.add(zivid);
+  obj.add(head);
+  const cam = poseCam();
+  cam.position.set(0.24, 0, 0.3);
+  cam.rotation.y = -0.14;
+  const cam2 = poseCam();
+  cam2.position.set(0, 0.21, 0.3);
+  cam2.rotation.set(0, -0.14, Math.PI / 2);
+  obj.add(cam, cam2);
+  const point = (R: number[]) => {
+    const M = new THREE.Matrix4().set(R[0], R[1], R[2], 0, R[3], R[4], R[5], 0, R[6], R[7], R[8], 0, 0, 0, 0, 1);
+    const local = new THREE.Matrix4().makeRotationZ(-obj.rotation.z).multiply(M);
+    head.quaternion.setFromRotationMatrix(local);
+  };
+  point([0, 0, -1, 0, 1, 0, 1, 0, 0]); // stowed: looking straight up
+  return { obj, point };
+}

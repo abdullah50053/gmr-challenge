@@ -30,6 +30,8 @@ export interface PixelObs {
   corner: number;
   u: number;
   v: number;
+  /** which camera of a rig saw it (0 = the primary camera) */
+  cam?: number;
 }
 
 export interface CameraModel {

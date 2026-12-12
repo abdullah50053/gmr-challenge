@@ -4,7 +4,7 @@
  * kinematics estimate, with Huber weights. Target corner positions come from the SURVEY
  * (with its own error), never from the simulator. Returns the pose and its covariance.
  */
-import { perturb, invert, transformPoint, type Pose } from '../common/pose.js';
+import { perturb, invert, transformPoint, compose, type Pose } from '../common/pose.js';
 import { project, targetCorners, type CameraModel, type PixelObs, type Target } from '../common/fiducials.js';
 import { solveSPD, invertSPD } from '../common/linalg.js';
 
@@ -16,24 +16,28 @@ export interface PnPResult {
   nTargets: number;
 }
 
-export function solvePnP(cam: CameraModel, surveyed: Map<number, Target>, obs: PixelObs[], init: Pose, pxSigma: number): PnPResult | null {
+/** `rig`: extra cameras rigidly mounted relative to the primary one (camera i pose = pose * rig[i-1]);
+ *  observations carry `cam`. The returned pose is the primary camera's. */
+export function solvePnP(cam: CameraModel, surveyed: Map<number, Target>, obs: PixelObs[], init: Pose, pxSigma: number, rig: Pose[] = []): PnPResult | null {
   const pts: [number, number, number][] = [];
   const uv: [number, number][] = [];
+  const ci: number[] = [];
   const tg = new Set<number>();
   for (const o of obs) {
     const t = surveyed.get(o.target);
     if (!t) continue;
     pts.push(targetCorners(t)[o.corner]);
     uv.push([o.u, o.v]);
+    ci.push(o.cam ?? 0);
     tg.add(o.target);
   }
   const N = pts.length;
   if (N < 8 || tg.size < 2) return null;
   let pose = init;
   const res = (p: Pose, out: Float64Array) => {
-    const inv = invert(p);
+    const invs = [invert(p), ...rig.map((r) => invert(compose(p, r)))];
     for (let i = 0; i < N; i++) {
-      const q = transformPoint(inv, pts[i][0], pts[i][1], pts[i][2]);
+      const q = transformPoint(invs[ci[i]], pts[i][0], pts[i][1], pts[i][2]);
       const pr = project(cam, q[0], q[1], q[2]);
       out[i * 2] = pr ? pr[0] - uv[i][0] : 1e4;
       out[i * 2 + 1] = pr ? pr[1] - uv[i][1] : 1e4;

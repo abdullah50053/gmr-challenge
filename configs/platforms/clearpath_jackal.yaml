@@ -1,0 +1,15 @@
+id: clearpath_jackal
+make: Clearpath Robotics (Rockwell Automation)
+model: Jackal J100 UGV
+type: amr
+datasheet_url: https://clearpathrobotics.com/jackal-small-unmanned-ground-vehicle/
+verified: true
+spec_notes: "508 x 430 x 250 mm, 17 kg, payload 20 kg, max speed 2.0 m/s (operated at 0.5 m/s under the object), ROS 2 driver. Low enough to drive under wings, bellies and tables with >= 0.6 m clearance; carries the pan-tilt, the upward scanner and the body pose camera. Odometry + IMU between stops (modelled 3 cm / 1 deg at a stop); the scanner pose comes from the pose camera, not odometry."
+mass_kg: 17
+payload_kg: 20
+max_speed_mps: 0.5
+max_accel_mps2: 0.5
+footprint_m: { length: 0.508, width: 0.43, height: 0.25 }
+power: { type: battery, watts: 150, runtime_min: 240, charge_min: 240 }
+price: { usd: 21000, low: 19000, high: 26000, basis: list, source: "mybotshop.de MSRP EUR 18,207 for Jackal J100 (Dec 2026), converted; integration extra" }
+model_asset: models/clearpath_jackal.glb

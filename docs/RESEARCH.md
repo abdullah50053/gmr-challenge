@@ -1,0 +1,63 @@
+# How industry scans whole aircraft in a hangar, and what we took from it
+
+We surveyed how aerospace manufacturers, maintenance organisations and the US Air Force measure large
+airframes and spacecraft structures, then compared each method with our system against the challenge's
+scoring (3 mm coverage, time, RMS, cost, 20 perception sensors). Before choosing, we measured where our
+own system was still losing coverage, so the comparison rests on data and not on taste.
+
+## 1. Where our system was losing coverage
+
+Coverage loss by surface direction (final system before this study, 18 test objects):
+
+| Object | 3 mm coverage | Up-facing surfaces | Side surfaces | **Down-facing surfaces** |
+|---|---|---|---|---|
+| aircraft_like (006) | 73.4% | 94% | 97% | **33%** |
+| scaled 787 (008) | 70.1% | 100% | 90% | **24%** |
+| table with undercut (003) | 54.6% | 100% | 98% | **0.5%** |
+| machined block (010) | 69.6% | 100% | 88% | **0.3%** |
+
+Tops and sides were essentially solved; nearly all remaining loss was on undersides. Some of it can never
+be seen (faces resting on the floor, a shelf 0.2 m above the floor). But wing and belly undersides with
+at least 0.6 m of clear space below them were worth up to +5.7 points of mean coverage (+21 to +24
+points on the aircraft and table objects).
+
+Instrumenting the view planner showed why the arm units could not reach those undersides. For 81% of
+down-facing view candidates, the scanner would sit below the arm's lowest reachable point. Or the
+backward-facing pose camera, looking down from 0.3 to 0.6 m, sees too few of the 1 m-spaced floor
+targets. A UR10e on a lift is the wrong machine for looking straight up from 0.4 m.
+
+## 2. Methods in use, and how each compares
+
+| Method (who uses it) | What it gives | Against our scoring | Decision |
+|---|---|---|---|
+| **Drone above + ground robot below** (USAF Robins AFB, Asylon *MARIA*: drone for the top, DroneDog quadruped for "underneath the wings and belly"; Lockheed Martin F-35: drone scanner, ground robot planned for underneath; Air-Cobot: wheeled robot for the lower aircraft, drone for the upper) | Splits the airframe by what each platform can see | This is exactly our gap: we had the drone for the tops but no robot built for the undersides | **Adopted**: underbody crawler |
+| **Coarse drone/lidar model, then a high-precision terrestrial laser scanner** (Southampton smart-hangar review, 2025) | Fast bulk coverage from a few stations | Already our architecture: perimeter lidar → plan → TLS stop-and-go → close-range scanners | Already in use |
+| **Static scanners at the hangar entry + mobile scanner under the aircraft**, registered on the aircraft's shape (US patents 10,408,606 / 10,663,292, "Quality inspection system") | Fixed coverage plus a mobile under-body pass | Confirms the under-body pass. Shape-based registration would need prior knowledge of the object (we have none) | Under-body pass adopted; registration stays target-based |
+| **Laser tracker + 6-DoF scanner** (SpaceX: Leica trackers + Verisurf for Starship tooling; Leica AT960 + AS1 / T-Scan robot cells at GKN and Premium Aerotec for A350) | 0.02–0.1 mm absolute accuracy | Our scan error (~1 mm RMS) is already well under the 3 mm coverage threshold, so the tracker raises only the 10% quality score. Line-scan coverage is slow, the tracker needs line of sight, and it costs ~$150–250k plus 1–2 sensors | Rejected |
+| **Laser radar** (NASA KSC Optics Field Metrology Lab; Nikon APDIS at Michoud for Ares tank tooling) | 20 µm + 5 µm/m, no targets needed | 500–1,000 points/s: covering a 787 (~2,100 m²) at 3 mm spacing needs ~2×10⁸ points, more than 50 hours | Rejected |
+| **Photogrammetry and structured light with coded targets** (NASA Marshall: Orion Stage Adapter; photogrammetry targets on SLS) | Very accurate on targets; structured light for local patches | We cannot put targets on an unknown object. We already use the same principle for poses (coded targets on the floor and walls, surveyed once) | Principle already in use |
+| **Visual drone inspection** (Airbus Advanced Inspection Drone: A320 in ~30 min; Donecle, with lidar positioning, used by AFI KLM E&M, JAL and Tarmac Aerosave: general visual inspection in under 2 h) | Images for defects, not 3D metrology | Not a 3D sensor. Our drone carries structured-light scanners instead | Not applicable |
+| **Indoor localisation: UWB, motion capture, ceiling cameras** (arXiv 2509.20229, smart-hangar techno-economics) | cm (UWB) to sub-mm (mocap) positioning | UWB is too coarse for 3 mm. Mocap needs many cameras that count against the 20-sensor cap. Our surveyed targets + pose cameras give ~1 mm at the cost of printed targets | Kept ours |
+
+## 3. What we built: the underbody crawler
+
+Following the Air Force and Lockheed pattern (a separate low ground robot for the belly and under the
+wings), we added one crawler:
+
+- **Clearpath Jackal J100** (508 × 430 × 250 mm): low enough to drive under wings, bellies and tables
+  with at least 0.6 m of clearance, where the MiR250 + lift + arm cannot.
+- **FLIR PTU-5 pan-tilt** carrying a **Zivid 2+ M60** (570 × 460 mm view at 0.6 m, 0.3–1.1 m range)
+  looking up. Its optical centre sits at a fixed 0.4 m, so the planner generates views at that height and
+  scans undersides 0.7–1.5 m up, tilting up to ~65° from vertical.
+- **Two pose cameras on the body**, forward and left, read the 1 m wall target panels 10–45 m away.
+  Under an object the floor targets are almost useless to a camera 0.3 m up: they are seen at grazing
+  angles. The wall panels, though, stay visible underneath. One camera alone gave a weak depth estimate
+  (predicted error 2.6–6 mm), so most of its captures failed the 2.5 mm pose gate. With a second camera
+  at 90°, each camera's weak axis is the other's strong one.
+- The scanner pose = body pose from both cameras (one rigid-rig solve) × the PTU angles, with a 0.02°
+  residual PTU calibration error. A body heading is chosen so both cameras are predicted to see wall
+  targets through known-free space.
+
+## 4. Results
+
+*(filled in below from the batch run)*

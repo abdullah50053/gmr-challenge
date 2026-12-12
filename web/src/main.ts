@@ -4,7 +4,7 @@ import { parseSTL, type TriMesh } from '../../src/common/stl';
 import { plyHeader } from '../../src/common/ply';
 import { hangarTargetLayout } from '../../src/common/fiducials';
 import type { MissionEvent } from '../../src/executor/mission';
-import { groundUnit, tlsUnit, droneUnit, fixedLidar, type ArmUnit } from './models';
+import { groundUnit, tlsUnit, droneUnit, crawlerUnit, fixedLidar, type ArmUnit } from './models';
 import hangarUrl from '../../assets/Hangar_model.stl?url';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1); // the hangar and every output are Z-up
@@ -34,7 +34,7 @@ sun.position.set(-30, -50, 80);
 scene.add(sun);
 const legend = document.createElement('div');
 legend.className = 'legend';
-legend.innerHTML = '<span><i style="background:#4fd1c5"></i>precise scan</span><span><i style="background:#6b7480"></i>lidar</span><span><i style="background:#f2a541"></i>ground unit</span><span><i style="background:#b18cff"></i>drone</span><span><i style="background:#5ee08a"></i>laser scanner</span><span><i style="background:#ff4d4d"></i>collision</span>';
+legend.innerHTML = '<span><i style="background:#4fd1c5"></i>precise scan</span><span><i style="background:#6b7480"></i>lidar</span><span><i style="background:#f2a541"></i>ground unit</span><span><i style="background:#b18cff"></i>drone</span><span><i style="background:#5ee08a"></i>laser scanner</span><span><i style="background:#f2c200"></i>underbody crawler</span><span><i style="background:#ff4d4d"></i>collision</span>';
 view.appendChild(legend);
 
 function resize() {
@@ -118,7 +118,7 @@ function flushPoints() {
 // ---------------------------------------------------------------- robots
 interface UnitViz {
   id: string;
-  kind: 'ground' | 'drone' | 'tls';
+  kind: 'ground' | 'drone' | 'tls' | 'crawler';
   obj: THREE.Group;
   path: number[];
   pathLine: THREE.Line;
@@ -127,6 +127,7 @@ interface UnitViz {
   captures: number;
   arm?: ArmUnit;
   lift?: (s: number) => void;
+  point?: (R: number[]) => void;
   planned?: THREE.Line;
 }
 const units = new Map<string, UnitViz>();
@@ -157,17 +158,18 @@ function tlsWedge(pos: number[], w: { azMin: number; azMax: number; elMin: numbe
   geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
   return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: ok ? 0x5ee08a : 0xff6b6b, transparent: true, opacity: 0.6 }));
 }
-function addUnit(id: string, kind: 'ground' | 'drone' | 'tls', dock: number[]) {
-  let arm: ArmUnit | undefined, lift: ((s: number) => void) | undefined;
+function addUnit(id: string, kind: 'ground' | 'drone' | 'tls' | 'crawler', dock: number[]) {
+  let arm: ArmUnit | undefined, lift: ((s: number) => void) | undefined, point: ((R: number[]) => void) | undefined;
   let obj: THREE.Group;
   if (kind === 'drone') obj = droneUnit();
   else if (kind === 'tls') { const t = tlsUnit(); obj = t.obj; lift = t.setStroke; }
+  else if (kind === 'crawler') { const c = crawlerUnit(); obj = c.obj; point = c.point; }
   else { arm = groundUnit(); obj = arm.obj; }
   obj.position.set(dock[0], dock[1], kind === 'drone' ? dock[2] + 0.3 : 0);
   dynamic.add(obj);
-  const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: kind === 'drone' ? 0xb18cff : kind === 'tls' ? 0x5ee08a : 0xf2a541, transparent: true, opacity: 0.55 }));
+  const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: kind === 'drone' ? 0xb18cff : kind === 'tls' ? 0x5ee08a : kind === 'crawler' ? 0xf2c200 : 0xf2a541, transparent: true, opacity: 0.55 }));
   pathsGroup.add(pathLine);
-  units.set(id, { id, kind, obj, path: [obj.position.x, obj.position.y, obj.position.z + 0.05], pathLine, move: null, status: 'docked', captures: 0, arm, lift });
+  units.set(id, { id, kind, obj, path: [obj.position.x, obj.position.y, obj.position.z + 0.05], pathLine, move: null, status: 'docked', captures: 0, arm, lift, point });
 }
 function extendPath(u: UnitViz, p: number[]) {
   u.path.push(p[0], p[1], (u.kind === 'drone' ? p[2] : 0.05));
@@ -269,6 +271,10 @@ function apply(e: Ev) {
           u.obj.rotation.z = Math.atan2(e.sensorT[1] - e.base[1], e.sensorT[0] - e.base[0]);
           u.arm?.reach(e.sensorT, e.sensorR, e.stroke ?? Math.min(0.9, Math.max(0, e.sensorT[2] - 1.6)));
         }
+        if (u.kind === 'crawler') {
+          u.obj.rotation.z = e.base[2];
+          u.point?.(e.sensorR);
+        }
         extendPath(u, [e.base[0], e.base[1], e.base[2]]);
         u.captures++;
         u.status = e.ok ? 'scanning' : 'pose rejected';
@@ -364,7 +370,7 @@ worker.onmessage = (m) => {
   const d = m.data;
   if (d.type === 'systems') {
     const sel = $<HTMLSelectElement>('system');
-    sel.innerHTML = d.names.map((n: string) => `<option${n === (new URLSearchParams(location.search).get('system') ?? 'baseline_2u1d2t') ? ' selected' : ''}>${n}</option>`).join('');
+    sel.innerHTML = d.names.map((n: string) => `<option${n === (new URLSearchParams(location.search).get('system') ?? 'baseline_1u1d2t1c') ? ' selected' : ''}>${n}</option>`).join('');
   } else if (d.type === 'log') log(d.msg);
   else if (d.type === 'ev') enqueue(d.ev);
   else if (d.type === 'error') { log('ERROR ' + d.msg); $('sStatus').textContent = 'error'; running = false; $<HTMLButtonElement>('run').disabled = false; }

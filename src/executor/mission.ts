@@ -39,6 +39,7 @@ import { MIR_UR10E_UNIT, shoulderZRange, armMoveTime } from '../hw/unitModel.js'
 import { DronePlacer, M350_GEOMETRY } from '../pipeline/dronePlacer.js';
 import { TlsPlanner, type TlsSetup } from '../pipeline/tlsPlanner.js';
 import { registerTargets } from '../pipeline/targetReg.js';
+import { CrawlerPlacer, JACKAL_PTU_GEOMETRY } from '../pipeline/crawlerPlacer.js';
 
 const D2R = Math.PI / 180;
 /** debug switches: environment variables under Node, absent in the browser */
@@ -47,7 +48,7 @@ const ENV: Record<string, string | undefined> = (globalThis as any).process?.env
 /** Live events for viewers (the web app); all positions are TRUE world positions, for display only. */
 export type MissionEvent =
   | { type: 'fixed'; id: string; product: string; t: number[]; R: number[] }
-  | { type: 'units'; units: { id: string; kind: 'ground' | 'drone' | 'tls'; dock: number[]; sensors: string[] }[] }
+  | { type: 'units'; units: { id: string; kind: 'ground' | 'drone' | 'tls' | 'crawler'; dock: number[]; sensors: string[] }[] }
   | { type: 'tlsscan'; unit: string; t0: number; t1: number; pos: number[]; win: { azMin: number; azMax: number; elMin: number; elMax: number }; step: number; ok: boolean; points: number }
   | { type: 'roi'; min: number[]; max: number[] }
   | { type: 'points'; t: number; xyz: Float32Array; precise: boolean }
@@ -77,7 +78,7 @@ export interface MissionOptions {
 
 interface UnitState {
   id: string;
-  kind: 'ground' | 'drone' | 'tls';
+  kind: 'ground' | 'drone' | 'tls' | 'crawler';
   /** tls: planned setups not yet executed */
   queue: TlsSetup[];
   /** drone: estimated body position, flight seconds used on the current battery, battery swaps */
@@ -103,6 +104,9 @@ interface UnitState {
   traj: any[];
   /** drone top-gimbal head (second scanner + pose camera), if fitted */
   top: Head | null;
+  /** crawler: second body pose camera, in the first camera's frame (true / calibrated) */
+  rigTrue?: Pose;
+  rigCal?: Pose;
 }
 
 interface Head {
@@ -110,6 +114,9 @@ interface Head {
   poseCam: { inst: string; spec: SensorSpec } | null;
   extrinsicTrue: Pose;
   extrinsicCal: Pose;
+  /** second pose camera rigidly mounted relative to the first (true / calibrated) */
+  rigTrue?: Pose;
+  rigCal?: Pose;
 }
 
 export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, cat: Catalog, opt: MissionOptions) {
@@ -248,12 +255,12 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   // ---------------- units ----------------
   const units: UnitState[] = sys.units.map((u, ui) => {
     const mine = sys.sensors.filter((s) => s.mount.type === 'platform' && s.mount.unit === u.id);
-    const kind: 'ground' | 'drone' | 'tls' = u.platforms.some((p) => cat.platforms.get(p)?.type === 'drone') ? 'drone' : mine.some((m) => cat.sensors.get(m.sensor)?.category === 'tls') ? 'tls' : 'ground';
+    const kind: UnitState['kind'] = u.platforms.some((p) => cat.platforms.get(p)?.type === 'drone') ? 'drone' : mine.some((m) => cat.sensors.get(m.sensor)?.category === 'tls') ? 'tls' : u.platforms.some((p) => cat.platforms.get(p)?.type === 'pan_tilt') ? 'crawler' : 'ground';
     const find = (link: string) => {
       const s = mine.find((m) => m.mount.type === 'platform' && m.mount.link === link);
       return s ? { inst: s.id, spec: cat.sensors.get(s.sensor)! } : null;
     };
-    const scanLink = kind === 'drone' ? 'gimbal' : kind === 'tls' ? 'lift_top' : 'tool0';
+    const scanLink = kind === 'drone' ? 'gimbal' : kind === 'tls' ? 'lift_top' : kind === 'crawler' ? 'ptu' : 'tool0';
     const zivid = find(scanLink);
     if (!zivid) throw new Error(`unit ${u.id} has no scanner on ${scanLink}`);
     const ext = lookAlong([-0.08, 0, 0.07], [-1, 0, -1.2]);
@@ -270,7 +277,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       swaps: 0,
       dock: u.dock,
       zivid,
-      poseCam: find(kind === 'drone' ? 'gimbal_back' : 'tool0_back'),
+      poseCam: find(kind === 'drone' ? 'gimbal_back' : kind === 'crawler' ? 'body_front' : 'tool0_back'),
       lidar: find(kind === 'drone' ? 'body' : 'mast_top'),
       trueBase: [u.dock[0], u.dock[1], u.dock[2]],
       estBase: [u.dock[0], u.dock[1], u.dock[2]],
@@ -279,13 +286,19 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       clock: opt.fixedDwell_s,
       done: false,
       idleRounds: 0,
-      extrinsicTrue: ext,
-      extrinsicCal: perturb(ext, [ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R)], [ur.gauss(0.0001), ur.gauss(0.0001), ur.gauss(0.0001)]),
+      extrinsicTrue: kind === 'crawler' ? JACKAL_PTU_GEOMETRY.camMount : ext,
+      extrinsicCal: perturb(kind === 'crawler' ? JACKAL_PTU_GEOMETRY.camMount : ext, [ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R)], [ur.gauss(0.0001), ur.gauss(0.0001), ur.gauss(0.0001)]),
       armErr: perturb(poseFromXYZRPY(0, 0, 0), [ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R), ur.gauss(0.01 * D2R)], [ur.gauss(0.0003), ur.gauss(0.0003), ur.gauss(0.0003)]),
       captures: 0,
       pnpFails: 0,
       traj: [],
       top,
+      ...(kind === 'crawler' && find('body_left') ? (() => {
+        const rig = compose(invert(JACKAL_PTU_GEOMETRY.camMount), JACKAL_PTU_GEOMETRY.camMount2);
+        // the two-camera rig is calibrated at the dock against hundreds of surveyed wall targets 10-45 m
+        // away (rotation to ~0.002 deg); a 0.01 deg error would bias poses by ~5 mm through the far targets
+        return { rigTrue: rig, rigCal: perturb(rig, [ur.gauss(0.002 * D2R), ur.gauss(0.002 * D2R), ur.gauss(0.002 * D2R)], [ur.gauss(0.0001), ur.gauss(0.0001), ur.gauss(0.0001)]) };
+      })() : {}),
     };
   });
 
@@ -388,7 +401,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       say(`nav debug ${u.id} dock ${u.dock} trav5x5 ${tr} path-to-centre ${p ? p.length + ' wps' : 'NONE'}`);
     }
   }
-  const zSpec = units.find((u) => u.kind !== 'tls')?.zivid.spec;
+  const zSpec = units.find((u) => u.kind !== 'tls' && u.kind !== 'crawler')?.zivid.spec;
   if (!units.length || !zSpec || zSpec.pattern.type !== 'pinhole') {
     return finish();
   }
@@ -405,7 +418,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     };
   };
   const poseInfo = (u: UnitState) => (u.poseCam ? { cam: cameraModel(4096, 3000, 98), extrinsic: u.extrinsicCal, targets: [...survey.values()] } : null);
-  const groundUnit = units.find((u) => u.kind === 'ground') ?? units.find((u) => u.kind !== 'tls');
+  const groundUnit = units.find((u) => u.kind === 'ground') ?? units.find((u) => u.kind !== 'tls' && u.kind !== 'crawler');
   const droneUnit = units.find((u) => u.kind === 'drone');
   const baseCfg = { coverCells: 250, maxLooks: 3, seeds: 500, minGain: 2, headClearance: 0.2, minPredTargets: 6, frontierWeight: 0.15 };
   const planner = new ViewPlanner(occ, surf, nav, g, optics((groundUnit ?? units[0]).zivid.spec), { ...baseCfg, maxSensorZ: 3.2 }, poseInfo(groundUnit ?? units[0]));
@@ -415,6 +428,14 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   const dronePlacer = new DronePlacer(occ, M350_GEOMETRY, !!droneUnit?.top);
   if (rois[0]) dronePlacer.cruiseZ = Math.min(M350_GEOMETRY.maxBodyZ, rois[0].max[2] + 2.5);
   const dronePlanner = droneUnit ? new ViewPlanner(occ, surf, nav, g, optics(droneUnit.zivid.spec, 0.7), { ...baseCfg, maxSensorZ: 17.5, minSensorZ: 0.8, headClearance: 0.3 }, poseInfo(droneUnit), dronePlacer) : null;
+  // underbody crawler: its own low navigation grid, views at the PTU height looking up
+  const crawlerUnit = units.find((u) => u.kind === 'crawler');
+  const CG = JACKAL_PTU_GEOMETRY;
+  const cnav = crawlerUnit ? new NavGrid(occ, CG.radius, 0.12, CG.stowedHeight) : null;
+  const crawlerPlacer = crawlerUnit && cnav ? new CrawlerPlacer(occ, cnav, CG, cameraModel(4096, 3000, 98), [...survey.values()], !!crawlerUnit.rigTrue) : null;
+  const crawlerPlanner = crawlerUnit && crawlerPlacer
+    ? new ViewPlanner(occ, surf, cnav!, g, optics(crawlerUnit.zivid.spec), { ...baseCfg, maxSensorZ: CG.sensorZ + 0.01, minSensorZ: CG.sensorZ - 0.01, fixedSensorZ: CG.sensorZ, seedMaxNz: -0.3, headClearance: 0.1, minPredTargets: 0, frontierWeight: 0 }, null, crawlerPlacer)
+    : null;
   if (dronePlanner && roiBox) dronePlanner.roi = { min: roiBox.min, max: [roiBox.max[0], roiBox.max[1], roiBox.max[2] + 2] };
   if (ENV.DEBUG_NAV && droneUnit) {
     // airspace knowledge along the corridor pad -> ROI
@@ -439,7 +460,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     tlsPlanner.strokes = strokes;
     if (roiBox) tlsPlanner.roi = roiBox;
   }
-  const plannerFor = (u: UnitState) => (u.kind === 'drone' ? dronePlanner! : planner);
+  const plannerFor = (u: UnitState) => (u.kind === 'drone' ? dronePlanner! : u.kind === 'crawler' ? crawlerPlanner! : planner);
   // drones work the high surfaces the ground units cannot reach; ground units everything else
   const HIGH_Z = 2.6;
   const highRegion = (_x: number, _y: number, z: number) => z > HIGH_Z;
@@ -453,7 +474,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   const ground = units.filter((u) => u.kind === 'ground');
   const regions: (((x: number, y: number, z: number) => boolean) | undefined)[] = units.map((u) => {
     if (u.kind === 'drone') return highRegion;
-    if (u.kind === 'tls') return undefined;
+    if (u.kind === 'tls' || u.kind === 'crawler') return undefined;
     const i = ground.indexOf(u);
     if (!roi) return undefined;
     const ax = roi.max[0] - roi.min[0] >= roi.max[1] - roi.min[1] ? 0 : 1;
@@ -520,6 +541,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       } else u.idleRounds = 0;
       continue;
     }
+    if (u.kind === 'crawler') {
+      cnav!.rebuild();
+      crawlerPlacer!.stamp++;
+    }
     const pl = plannerFor(u);
     const views = pl.plan({ base: u.kind === 'drone' ? u.body : u.estBase, sensor: u.sensorEst, stroke: u.stroke }, opt.viewsPerRound, regions[ui], rng.fork(100 + rounds), reserved);
     rounds++;
@@ -535,13 +560,14 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     let executed = 0;
     for (const v of views) {
       if ((performance.now() - wall0) / 1000 > opt.maxWall_s) break;
-      if (u.kind === 'drone' ? executeDroneView(u, v) : executeView(u, v)) executed++;
+      if (u.kind === 'drone' ? executeDroneView(u, v) : u.kind === 'crawler' ? executeCrawlerView(u, v) : executeView(u, v)) executed++;
     }
     if (!executed) {
       u.idleRounds++;
       if (u.idleRounds > 3) u.done = true;
     } else u.idleRounds = 0;
   }
+  if (ENV.DEBUG_DOWN) say(`down-facing seed stats ground ${JSON.stringify(planner.dbgDown)} drone ${JSON.stringify(dronePlanner?.dbgDown)}`);
   return finish();
 
   // ---------------------------------------------------------------------------
@@ -625,6 +651,53 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const ev = checkUnit({ unit: u.id, base: u.trueBase, footprint: g.footprint, liftTopZ: v.shoulder[2], shoulder: [trueSensor.t[0] - (sp[0] - v.shoulder[0]), trueSensor.t[1] - (sp[1] - v.shoulder[1]), v.shoulder[2]], sensor: [trueSensor.t[0], trueSensor.t[1], trueSensor.t[2]] }, u.clock, truthTargets);
     if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: "collision", ev: e }); }
     return doCapture(u, v, trueSensor, odomSensor, trueSensor, { zivid: u.zivid, poseCam: u.poseCam, extrinsicTrue: u.extrinsicTrue, extrinsicCal: u.extrinsicCal });
+  }
+
+  // ---------------------------------------------------------------------------
+  /** Crawler: drive under the object on the low nav grid, point the PTU, capture; the scanner pose
+   *  is the body pose from the body camera (wall targets) composed with the commanded PTU pose. */
+  function executeCrawlerView(u: UnitState, v: PlannedView): boolean {
+    const target = v.base;
+    const d = Math.hypot(target[0] - u.estBase[0], target[1] - u.estBase[1]);
+    if (d > 0.05) {
+      const path = cnav!.path([u.estBase[0], u.estBase[1]], [target[0], target[1]]);
+      if (!path) {
+        if (v.seed >= 0) surf.looks[v.seed] = Math.max(surf.looks[v.seed], 3);
+        return false;
+      }
+      const L = pathLength(path);
+      const fp = { length: 0.508, width: 0.43, height: 0.25 };
+      for (let s = 0; s <= L; s += 0.3) {
+        const p = pointAlong(path, s);
+        const ev = checkUnit({ unit: u.id, base: [p[0], p[1], target[2]], footprint: fp, liftTopZ: 0.25, shoulder: [p[0], p[1], 0.3], sensor: [p[0], p[1], CG.stowedHeight - 0.08] }, u.clock + s / CG.speed, truthTargets);
+        if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: 'collision', ev: e }); }
+      }
+      emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + L / CG.speed, path: path.map((q) => [q[0], q[1], 0]) });
+      u.clock += L / CG.speed + CG.settleS;
+      u.estBase = [target[0], target[1], target[2]];
+      // odometry + IMU between stops: a few cm and ~1 deg off at the stop (the camera fixes the pose)
+      u.trueBase = [target[0] + rng.gauss(0.03), target[1] + rng.gauss(0.03), target[2] + rng.gauss(1 * D2R)];
+      u.traj.push({ t: u.clock, base: u.trueBase, est: u.estBase, path });
+    } else if (Math.abs(target[2] - u.estBase[2]) > 1e-3) {
+      // turn in place to the heading the pose camera needs
+      u.clock += Math.abs(target[2] - u.estBase[2]) / 1.0 + 1;
+      u.trueBase = [u.trueBase[0], u.trueBase[1], u.trueBase[2] + (target[2] - u.estBase[2]) + rng.gauss(0.5 * D2R)];
+      u.estBase = [u.estBase[0], u.estBase[1], target[2]];
+    }
+    u.clock += CG.ptuS;
+    const tb = u.trueBase, eb = u.estBase;
+    const trueBody = poseFromXYZRPY(tb[0], tb[1], 0, rng.gauss(0.1 * D2R), rng.gauss(0.1 * D2R), tb[2]);
+    const estBody = poseFromXYZRPY(eb[0], eb[1], 0, 0, 0, eb[2]);
+    // commanded scanner pose in the body frame (PTU angles); the real one carries the residual PTU calibration error
+    const rel = compose(invert(estBody), v.sensorPose);
+    const ptuErr = perturb(poseFromXYZRPY(0, 0, 0), [rng.gauss(0.02 * D2R), rng.gauss(0.02 * D2R), rng.gauss(0.02 * D2R)], [rng.gauss(0.0002), rng.gauss(0.0002), rng.gauss(0.0002)]);
+    const trueSensor = compose(compose(trueBody, rel), ptuErr);
+    const ev = checkUnit({ unit: u.id, base: tb, footprint: { length: 0.508, width: 0.43, height: 0.25 }, liftTopZ: 0.25, shoulder: [tb[0], tb[1], 0.3], sensor: [trueSensor.t[0], trueSensor.t[1], trueSensor.t[2]] }, u.clock, truthTargets);
+    if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: 'collision', ev: e }); }
+    // pose camera on the body: express its mount in the scanner frame for this capture
+    const extrinsicTrue = compose(invert(trueSensor), compose(trueBody, u.extrinsicTrue));
+    const extrinsicCal = compose(invert(rel), u.extrinsicCal);
+    return doCapture(u, v, trueSensor, v.sensorPose, trueSensor, { zivid: u.zivid, poseCam: u.poseCam, extrinsicTrue, extrinsicCal, rigTrue: u.rigTrue, rigCal: u.rigCal });
   }
 
   // ---------------------------------------------------------------------------
@@ -761,7 +834,8 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     if (hd.poseCam && cam) {
       const camTrue = compose(poseCamSensor, hd.extrinsicTrue);
       const obs = observeTargets(truth, cam, camTrue, targetsTrue, 0.3, 12, 45, rng.fork(400 + stats.captures));
-      const r = solvePnP(cam, survey, obs, compose(odomSensor, hd.extrinsicCal), 0.3);
+      if (hd.rigTrue) for (const o of observeTargets(truth, cam, compose(camTrue, hd.rigTrue), targetsTrue, 0.3, 12, 45, rng.fork(450 + stats.captures))) obs.push({ ...o, cam: 1 });
+      const r = solvePnP(cam, survey, obs, compose(odomSensor, hd.extrinsicCal), 0.3, hd.rigCal ? [hd.rigCal] : []);
       // accept the PnP pose only if its geometry is strong: enough targets, a clean fit and a
       // predicted point error (translation + rotation lever arm at ~1.2 m) within budget
       const predErr = r ? Math.sqrt((r.cov[21] + r.cov[28] + r.cov[35]) / 3) + Math.sqrt((r.cov[0] + r.cov[7] + r.cov[14]) / 3) * 1.3 : Infinity;
@@ -776,7 +850,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
           const a1 = transformPoint(r.pose, 1, 0, 0), b1 = transformPoint(camTrue, 1, 0, 0);
           say(`  pnp ${u.id}: cam t err ${(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * 1000).toFixed(2)} mm, 1m-probe err ${(Math.hypot(a1[0] - b1[0], a1[1] - b1[1], a1[2] - b1[2]) * 1000).toFixed(2)} mm, predErr ${(predErr * 1000).toFixed(2)}, obs ${r.nObs} tg ${r.nTargets} iters ${(r as any).iters ?? '?'}`);
         }
-      } else u.pnpFails++;
+      } else {
+        u.pnpFails++;
+        if (ENV.DEBUG_CRAWLER && u.kind === 'crawler') say(`  ${u.id} pnp reject: obs ${obs.length} ${r ? `tg ${r.nTargets} rms ${r.rmsPx.toFixed(2)} predErr ${(predErr * 1000).toFixed(2)} mm` : 'no solution'}`);
+      }
     }
     u.clock += hd.zivid.spec.pattern.type === 'pinhole' ? hd.zivid.spec.pattern.capture_s : 0.6;
     let added = 0;
@@ -792,6 +869,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     planner.markFrontierLooked(v.frontier);
     dronePlanner?.markFrontierLooked(v.frontier);
     for (const id of v.predicted) reserved.delete(id);
+    if (ENV.DEBUG_CRAWLER && u.kind === 'crawler') say(`  ${u.id} crawler capture t=${(u.clock / 60).toFixed(1)} min pnp ${pnpOk ? JSON.stringify(pnpInfo) : 'FAILED'} added ${added} predicted ${v.predicted.length}`);
     u.sensorEst = [sp[0], sp[1], sp[2]];
     u.captures++;
     stats.captures++;

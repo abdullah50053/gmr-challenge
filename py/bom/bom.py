@@ -40,10 +40,13 @@ NOTES = {
     "zivid2plus_lr110": "Sub-0.3 mm point precision at ~1.1 m: the only way to meet the 3 mm coverage metric on detail and in pockets.",
     "flir_bfs_pose_cam": "12 MP global-shutter camera reading surveyed targets: gives every scan an absolute 1-2 mm pose with no drift.",
     "faro_focus_premium_max": "Premium: one stop covers tens of m2 at ~3 mm spacing and ~1 mm error, ~30x faster than arm scanning on large surfaces; window scans keep stops under a minute.",
-    "mir250": "Certified indoor AMR with safety scanners; low enough to drive under wings and bellies.",
+    "mir250": "Certified indoor AMR with safety scanners; carries the lift, arm and the stop-and-go laser scanners.",
     "ewellix_liftkit": "Vertical axis so one arm reaches 0.2-3.2 m without a bigger arm.",
     "ur10e": "1.3 m reach cobot with force limiting (safe near the object); widely integrated with the AMR and lift.",
     "dji_m350": "Premium: tops of tall objects (up to ~17 m) are out of reach for ground units; IP55 enterprise drone, 2.7 kg payload for two scanner heads.",
+    "zivid2plus_m60": "Looks up from the crawler at undersides 0.6-1.5 m off the floor; 570 x 460 mm view at 0.6 m with ~0.1 mm precision.",
+    "clearpath_jackal": "250 mm tall UGV that drives under wings, bellies and tables, where a MiR + lift + arm cannot place a scanner looking up.",
+    "flir_ptu5": "Points the crawler's scanner up to ~65 deg off vertical with 0.005 deg resolution, so one stop covers several underside patches.",
     "drone_swap_station": "Automatic battery swaps keep the drone working through long missions without an operator.",
 }
 
@@ -83,7 +86,7 @@ def build(system_file: str):
         q = e["qty"] if e["qty"] is not None else (mobile_units if "robot" in e["item"] else ground_units)
         lines.append(OrderedDict(category="integration", item=e["item"], id="", qty=q, unit_usd=e["usd"], ext_usd=e["usd"] * q,
                                  low=None, high=None, basis=e["basis"], source=e["source"], datasheet="", verified=False, notes=e["notes"], config=""))
-    order = {"perception sensor": 0, "amr": 1, "lift": 2, "arm": 3, "drone": 4, "mount": 5, "fiducial": 6, "integration": 7}
+    order = {"perception sensor": 0, "amr": 1, "lift": 2, "arm": 3, "pan_tilt": 3, "drone": 4, "mount": 5, "fiducial": 6, "integration": 7}
     lines.sort(key=lambda l: (order.get(l["category"], 5), -l["ext_usd"]))
     total = sum(l["ext_usd"] for l in lines)
     n_sensors = sum(l["qty"] for l in lines if l["category"] == "perception sensor")
