@@ -16,6 +16,21 @@ export class OccupancyGrid {
   readonly miss: Uint8Array;
   /** passes that only clipped the cell off-centre (below CORE_TOP_Z): free evidence only while the cell has no hit */
   readonly graze: Uint8Array;
+  /**
+   * Per floor column: returns from just above the floor (LOW_Z_MIN up to the top of the floor layer). The floor
+   * layer (k = 0) is full of floor hits, so the navigation grids skip it; a low rail, foot or skid of the object
+   * in that layer would be invisible. A low-slung robot (the crawler) checks this count instead.
+   */
+  readonly lowHits: Uint16Array;
+  /** per floor column: returns at floor level (below FLOOR_Z_MAX), to compare against */
+  readonly floorHits: Uint16Array;
+  static LOW_Z_MIN = 0.09; // ~3 sigma of the perimeter lidars' height error on the floor
+  static FLOOR_Z_MAX = 0.04;
+  /** a floor column holds something low if enough of its floor-layer returns come from above the floor */
+  lowObstacle(col: number): boolean {
+    const lo = this.lowHits[col];
+    return lo >= 3 && lo >= 0.3 * (lo + this.floorHits[col]);
+  }
 
   constructor(res = 0.15) {
     this.res = res;
@@ -25,6 +40,8 @@ export class OccupancyGrid {
     this.hits = new Uint8Array(this.nx * this.ny * this.nz);
     this.miss = new Uint8Array(this.nx * this.ny * this.nz);
     this.graze = new Uint8Array(this.nx * this.ny * this.nz);
+    this.lowHits = new Uint16Array(this.nx * this.ny);
+    this.floorHits = new Uint16Array(this.nx * this.ny);
   }
 
   ix(x: number) { return Math.floor((x - I.xmin) / this.res); }
@@ -102,6 +119,11 @@ export class OccupancyGrid {
     if (hit && this.inside(ei, ej, ek)) {
       const c = this.idx(ei, ej, ek);
       if (this.hits[c] < 255) this.hits[c]++;
+      if (ek === 0) {
+        const col = ej * this.nx + ei, h = ez - I.zmin;
+        if (h > OccupancyGrid.LOW_Z_MIN) { if (this.lowHits[col] < 65535) this.lowHits[col]++; }
+        else if (h < OccupancyGrid.FLOOR_Z_MAX && this.floorHits[col] < 65535) this.floorHits[col]++;
+      }
     }
   }
 

@@ -228,6 +228,7 @@ function addFixed(T: number[], R: number[]) {
 // ---------------------------------------------------------------- playback
 type Ev = MissionEvent & { at: number };
 const queue: Ev[] = [];
+let lastEnd = 0;
 let playhead = 0, received = 0, speed = 60, running = false, background = false, collisionsN = 0, captures = 0, fused = 0;
 const at = (e: MissionEvent) => {
   switch (e.type) {
@@ -246,6 +247,9 @@ function enqueue(e: MissionEvent) {
   const ev = e as Ev;
   ev.at = at(e);
   received = Math.max(received, ev.at);
+  // the clock stops at the end of the last motion or scan once the mission is over
+  const end = (e as { t1?: number }).t1;
+  lastEnd = Math.max(lastEnd, ev.at, typeof end === 'number' ? end : 0);
   // insertion keeps the queue ordered by sim time (events arrive nearly ordered)
   let i = queue.length;
   while (i > 0 && queue[i - 1].at > ev.at) i--;
@@ -378,7 +382,8 @@ function frame(now: number) {
   last = now;
   if (!background) {
     // never run ahead of what the simulation has produced
-    playhead = speed === Infinity ? received : Math.min(playhead + dt * speed, running ? received : Infinity);
+    // never run ahead of the simulation while it runs; once it is done, stop at the end of the last event
+    playhead = speed === Infinity ? (running ? received : lastEnd) : Math.min(playhead + dt * speed, running ? received : lastEnd);
     let k = 0;
     while (queue.length && queue[0].at <= playhead && k++ < 4000) apply(queue.shift()!);
     if (!running && !queue.length) playhead = Math.max(playhead, 0);
@@ -415,6 +420,7 @@ worker.onmessage = (m) => {
   else if (d.type === 'done') {
     running = false;
     result = d;
+    lastEnd = Math.max(lastEnd, d.simT ?? 0);
     for (const u of units.values()) { u.status = 'done'; u.move = null; }
     if (background) { background = false; speed = Infinity; }
     $('sStatus').textContent = `done · ${d.points.toLocaleString()} pts`;
@@ -439,8 +445,13 @@ function loadStl(f: File | { name: string; arrayBuffer: () => Promise<ArrayBuffe
   });
 }
 $<HTMLInputElement>('stl').onchange = (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) loadStl(f); };
-const loadSample = (name: string) =>
-  fetch(`./samples/${name}.stl`).then((r) => r.arrayBuffer()).then((b) => loadStl({ name: `${name}.stl (sample)`, arrayBuffer: async () => b }));
+const loadSample = (name: string) => {
+  // until the new file is in, Run would start the previous object
+  stlBuf = null;
+  $<HTMLButtonElement>('run').disabled = true;
+  $('dropText').textContent = `loading ${name}.stl …`;
+  return fetch(`./samples/${name}.stl`).then((r) => r.arrayBuffer()).then((b) => loadStl({ name: `${name}.stl (sample)`, arrayBuffer: async () => b }));
+};
 $<HTMLSelectElement>('sample').onchange = (e) => { const v = (e.target as HTMLSelectElement).value; if (v) loadSample(v); };
 {
   const q = new URLSearchParams(location.search);
@@ -456,10 +467,11 @@ drop.ondragleave = () => drop.classList.remove('over');
 drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); const f = e.dataTransfer?.files[0]; if (f) loadStl(f); };
 
 function reset() {
-  queue.length = 0; playhead = 0; received = 0; captures = 0; fused = 0; collisionsN = 0; ptN = 0; ptDirtyFrom = 0; ptGeom.setDrawRange(0, 0);
+  queue.length = 0; playhead = 0; received = 0; lastEnd = 0; captures = 0; fused = 0; collisionsN = 0; ptN = 0; ptDirtyFrom = 0; ptGeom.setDrawRange(0, 0);
   for (const c of [...dynamic.children]) if (c !== pathsGroup && c !== frustGroup) dynamic.remove(c);
   pathsGroup.clear(); frustGroup.clear(); liveFrusta.length = 0; units.clear(); result = null;
   $('out').hidden = true; logEl.textContent = '';
+  $('sWall').textContent = '–';
 }
 $('run').onclick = () => {
   if (!stlBuf) return;

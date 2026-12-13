@@ -10,6 +10,8 @@ export class NavGrid {
   readonly ny: number;
   readonly res: number;
   trav!: Uint8Array;
+  /** the robot body itself fits (only the safety margin is missing) */
+  fits!: Uint8Array;
   /**
    * Near the detected object (inside this xy box) the robot's whole column, up to its height, must be KNOWN
    * FREE: an unseen overhang (a car body, a wing root) is exactly where a lift column or arm would hit.
@@ -40,6 +42,8 @@ export class NavGrid {
     // passing under it, while the roof above it was hit.
     for (let j = 0; j < ny; j++)
       for (let i = 0; i < nx; i++) {
+        // strict (crawler): something low in the floor layer, above floor-return noise
+        if (this.strict && occ.lowObstacle(j * nx + i)) { blocked[j * nx + i] = 1; continue; }
         const kb = this.knownBox, [cx, cy] = occ.center(i, j, 0);
         const near = !!kb && cx >= kb.min[0] && cx <= kb.max[0] && cy >= kb.min[1] && cy <= kb.max[1];
         for (let k = 1; k <= kTop; k++) {
@@ -74,6 +78,9 @@ export class NavGrid {
     const need = (this.robotRadius + this.margin) / this.res;
     this.trav = new Uint8Array(nx * ny);
     for (let c = 0; c < nx * ny; c++) this.trav[c] = d[c] * 1 > need ? 1 : 0;
+    const body = this.robotRadius / this.res;
+    this.fits = new Uint8Array(nx * ny);
+    for (let c = 0; c < nx * ny; c++) this.fits[c] = d[c] > body ? 1 : 0;
   }
 
   cellOf(x: number, y: number): [number, number] {
@@ -110,6 +117,7 @@ export class NavGrid {
     let expanded = 0;
     const closed = new Uint8Array(nx * ny);
     const escape = Math.ceil(0.6 / res);
+    const startInMargin = !this.trav[start];
     while (heap.size) {
       const c = heap.pop();
       if (closed[c]) continue;
@@ -124,8 +132,9 @@ export class NavGrid {
           if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
           const n = nj * nx + ni;
           // the robot may stand inside the safety margin (docked near a wall, or newly mapped
-          // structure close by): let it drive out through margin cells within 0.6 m of the start
-          if (!this.trav[n] && n !== goal && Math.hypot(ni - si, nj - sj) > escape) continue;
+          // structure close by): then it may drive out through margin cells within 0.6 m of the start,
+          // but only cells where its body still clears everything known (never through an obstacle's core)
+          if (!this.trav[n] && n !== goal && (startInMargin ? !this.fits[n] || Math.hypot(ni - si, nj - sj) > escape : true)) continue;
           const ng = g[c] + (di && dj ? Math.SQRT2 : 1);
           if (ng < g[n]) {
             g[n] = ng;

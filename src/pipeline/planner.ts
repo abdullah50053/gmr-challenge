@@ -388,8 +388,65 @@ export class ViewPlanner {
       cur = { base: best.base, sensor: [best.sensorPose.t[0], best.sensorPose.t[1], best.sensorPose.t[2]], stroke: best.stroke, ext: best.ext };
       cands.splice(cands.findIndex((c) => c.seed === best!.seed), 1);
     }
-    return chosen;
+    return this.shortestOrder(start, chosen);
   }
+
+  /** time (s) to move from one stop to the next, without the capture itself */
+  private stepCost(cur: { base: [number, number, number]; sensor: [number, number, number]; stroke: number; ext?: number }, to: PlannedView): number {
+    const sp = to.sensorPose.t;
+    if (this.placer) return this.placer.moveCost(cur, to, [sp[0], sp[1], sp[2]]);
+    const dBase = Math.hypot(to.base[0] - cur.base[0], to.base[1] - cur.base[1]);
+    const dSens = Math.hypot(sp[0] - cur.sensor[0], sp[1] - cur.sensor[1], sp[2] - cur.sensor[2]);
+    const move = dBase > 0.05 ? (dBase * 1.3) / this.g.speed + 3 + 2 : 0;
+    const lift = Math.abs(to.stroke - cur.stroke) / this.g.liftSpeed;
+    return move + Math.max(lift, armMoveTime(Math.min(dSens, 2.5), 1.0));
+  }
+
+  /**
+   * Greedy selection picks WHICH views are worth taking; the order it picks them in zig-zags (it chases the best
+   * gain per second from wherever it is). All of a round's views are executed, so visit them in the order with the
+   * least travel: an open route from the unit's current pose, improved by 2-opt (segment reversal) and or-opt
+   * (moving one stop) until neither helps. Coverage is unchanged, only the visiting order.
+   */
+  shortestOrder(start: { base: [number, number, number]; sensor: [number, number, number]; stroke: number }, views: PlannedView[]): PlannedView[] {
+    const n = views.length;
+    if (n < 3) return views;
+    const st = (v: PlannedView) => ({ base: v.base, sensor: [v.sensorPose.t[0], v.sensorPose.t[1], v.sensorPose.t[2]] as [number, number, number], stroke: v.stroke, ext: v.ext });
+    // C[i][j]: from stop i (0 = start, 1..n = views) to view j
+    const C: number[][] = [];
+    const from = [start as { base: [number, number, number]; sensor: [number, number, number]; stroke: number; ext?: number }, ...views.map(st)];
+    for (let i = 0; i <= n; i++) C.push(views.map((v, j) => (i === j + 1 ? 0 : this.stepCost(from[i], v))));
+    const total = (o: number[]) => {
+      let s = C[0][o[0]];
+      for (let i = 1; i < o.length; i++) s += C[o[i - 1] + 1][o[i]];
+      return s;
+    };
+    let order = views.map((_, i) => i);
+    let best = total(order);
+    const before = best;
+    for (let improved = true, guard = 0; improved && guard < 50; guard++) {
+      improved = false;
+      for (let i = 0; i < n - 1; i++)
+        for (let j = i + 1; j < n; j++) {
+          const o = [...order.slice(0, i), ...order.slice(i, j + 1).reverse(), ...order.slice(j + 1)];
+          const c = total(o);
+          if (c < best - 1e-6) { order = o; best = c; improved = true; }
+        }
+      for (let i = 0; i < n; i++)
+        for (let j = 0; j < n; j++) {
+          if (i === j) continue;
+          const o = order.slice();
+          const [x] = o.splice(i, 1);
+          o.splice(j, 0, x);
+          const c = total(o);
+          if (c < best - 1e-6) { order = o; best = c; improved = true; }
+        }
+    }
+    this.routeSaved_s += before - best;
+    return order.map((i) => views[i]);
+  }
+  /** travel time saved by reordering, summed over the mission (for the log) */
+  routeSaved_s = 0;
 }
 
 function sampleSeeds(U: number[], n: number, rng: Rng): number[] {

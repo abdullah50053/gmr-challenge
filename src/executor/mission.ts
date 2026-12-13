@@ -644,6 +644,16 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     if (ENV.DEBUG_NAV) say(`round ${rounds} ${u.id} t=${u.clock.toFixed(0)} views ${views.length} region ${regions[ui] ? 'own' : 'any'} uncovered ${pl.uncovered(regions[ui]).length} dbg ${JSON.stringify(pl.dbg)}`);
     pl.dbg = { place: 0, targets: 0, ok: 0 };
     if (!views.length) {
+      // The crawler only works in space other robots have already mapped as free (under a car body, a tank, a
+      // wing). Early in the mission none is mapped yet: wait at the dock (charging) and look again, rather than
+      // retiring before the underside is reachable. It gives up after 45 min of nothing, or once every other unit
+      // has finished and no new free space can appear.
+      if (u.kind === 'crawler' && u.idleRounds < 45 && units.some((x) => x !== u && !x.done && x.kind !== 'drone')) {
+        if (Math.hypot(u.estBase[0] - u.dock[0], u.estBase[1] - u.dock[1]) < 0.5) u.chargedAt = u.clock + 60;
+        u.idleRounds++;
+        u.clock += 60;
+        continue;
+      }
       // nothing left in my region: help anywhere once, then stop
       if (regions[ui] && u.idleRounds === 0) regions[ui] = u.kind === 'drone' ? (_x: number, _y: number, z: number) => z > 1.2 : undefined;
       else u.done = true;
@@ -1167,6 +1177,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     }
     log.collisions = collisions;
     log.sim_time_s = simTime;
+    (log as Record<string, unknown>).route_reorder_saved_s = Math.round([planner, ...dronePlanners.values(), crawlerPlanner].reduce((s, p) => s + (p?.routeSaved_s ?? 0), 0));
     log.stats = { ...stats, fused: fusion.size, surfels: surf.n };
     // output filter: drop coarse lidar points where precise coverage exists
     const lidarClass = qualityClass(0.005);
