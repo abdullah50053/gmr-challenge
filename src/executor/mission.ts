@@ -387,7 +387,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     ingest(scan, u.lidar.spec, estPose, 0.015, 0.2 * D2R, { precise: false, occStride: 2, t: u.clock });
   }
 
-  let fleetConflict = false, permanentConflict = false, lastWaitT = -Infinity;
+  let fleetConflict = false, permanentConflict = false;
   const fleet = new Fleet((id) => units.find((x) => x.id === id)?.clock ?? 0);
   for (const u of units) fleet.start(u.id, u.kind, u.kind === 'drone' ? stationTop(u) : [u.dock[0], u.dock[1], 0], u.clock);
   emit({ type: 'units', units: units.map((u) => ({ id: u.id, kind: u.kind, dock: [...u.dock], sensors: sys.sensors.filter((x) => x.mount.type === 'platform' && x.mount.unit === u.id).map((x) => x.sensor) })) });
@@ -557,8 +557,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       break;
     }
     const u = units.filter((x) => !x.done).sort((a, b) => a.clock - b.clock)[0];
-    // (a slow spell caused by robots waiting for each other is congestion, not diminishing returns)
-    if (stopRate > 0 && u.clock > stopWin * 1.5 && gainTotal > 0 && lastWaitT < u.clock - 180) {
+    if (stopRate > 0 && u.clock > stopWin * 1.5 && gainTotal > 0) {
       let recent = 0;
       for (const [t, n] of gainLog) if (t > u.clock - stopWin && t <= u.clock) recent += n;
       if (recent < stopRate * gainTotal) {
@@ -590,10 +589,9 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         if (s.tries < 6) u.queue.push(s);
         else for (const id of s.predicted) reserved.delete(id);
         u.clock += 20;
-        lastWaitT = u.clock;
         continue;
       }
-      groundBattery(u, [s.pos[0], s.pos[1]]);
+      if (!groundBattery(u, [s.pos[0], s.pos[1]])) continue;
       fleetConflict = false;
       const tlsOk = executeTlsSetup(u, s);
       if (!tlsOk && fleetConflict) {
@@ -602,7 +600,6 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         if (s.tries < 6) u.queue.push(s);
         else for (const id of s.predicted) reserved.delete(id);
         u.clock += 20;
-        lastWaitT = u.clock;
       } else if (!tlsOk) {
         for (const id of s.predicted) reserved.delete(id);
         u.idleRounds++;
@@ -624,6 +621,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       if (regions[ui] && u.idleRounds === 0) regions[ui] = u.kind === 'drone' ? (_x: number, _y: number, z: number) => z > 1.2 : undefined;
       else u.done = true;
       u.idleRounds++;
+      if (u.done && u.kind === 'drone' && u.airborne) returnAndLand(u); // finished: land now, out of everyone's way
       continue;
     }
     let executed = 0, conflicts = 0;
@@ -637,7 +635,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         else conflicts++;
         continue;
       }
-      if (u.kind !== 'drone') groundBattery(u, [v.base[0], v.base[1]]);
+      if (u.kind !== 'drone' && !groundBattery(u, [v.base[0], v.base[1]])) break;
       fleetConflict = false;
       if (u.kind === 'drone' ? executeDroneView(u, v) : u.kind === 'crawler' ? executeCrawlerView(u, v) : executeView(u, v)) executed++;
       else if (fleetConflict) conflicts++;
@@ -645,13 +643,14 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     if (!executed && conflicts > 0) {
       // the views left are blocked by another robot for now: wait for it to move on
       u.waitStreak++;
+      if (u.kind === 'drone') holdHigh(u);
       u.clock += 20;
-      lastWaitT = u.clock;
       stats.fleetWaits = (stats.fleetWaits ?? 0) + 1;
     } else if (!executed) {
       u.waitStreak = 0;
       u.idleRounds++;
       if (u.idleRounds > 3) u.done = true;
+      if (u.done && u.kind === 'drone' && u.airborne) returnAndLand(u);
     } else {
       u.idleRounds = 0;
       u.waitStreak = 0;
@@ -882,19 +881,31 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   /** Ground units (AMR, crawler, laser-scanner unit): if the next stop plus the drive home would eat
    *  into a 10 min reserve, drive back to the dock and charge. Runtime comes from the pack energy and
    *  the mean draw of the platform and everything it powers (configs/platforms, configs/sensors). */
-  function groundBattery(u: UnitState, next: [number, number]) {
-    if (!isFinite(u.battS)) return;
+  /** returns false if the unit retired (drove home with a long recharge ahead) */
+  function groundBattery(u: UnitState, next: [number, number]): boolean {
+    if (!isFinite(u.battS)) return true;
     const speed = u.kind === 'crawler' ? CG.speed : g.speed;
     const dNext = Math.hypot(next[0] - u.estBase[0], next[1] - u.estBase[1]);
     const dHome = Math.hypot(next[0] - u.dock[0], next[1] - u.dock[1]);
     const need = (1.4 * (dNext + dHome)) / speed + 120 + 600;
-    if (u.clock - u.chargedAt + need <= u.battS) return;
+    if (u.clock - u.chargedAt + need <= u.battS) return true;
     const grid = u.kind === 'crawler' ? cnav! : nav;
     const path = grid.path([u.estBase[0], u.estBase[1]], [u.dock[0], u.dock[1]]) ?? [[u.estBase[0], u.estBase[1]], [u.dock[0], u.dock[1]]];
     const L = pathLength(path);
     emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + L / speed, path: path.map((q) => [q[0], q[1], 0]) });
     u.clock += L / speed;
     const t0 = u.clock;
+    if (u.chargeS > 3600) {
+      // a recharge this long (Jackal: 4 h) outlasts any mission: the unit docks and its work ends
+      emit({ type: 'charge', unit: u.id, t0, t1: t0 + u.chargeS });
+      say(`  ${u.id}: battery low after ${((t0 - u.chargedAt) / 60).toFixed(0)} min (${u.loadW.toFixed(0)} W mean load); docked for the rest of the mission`);
+      u.traj.push({ t: u.clock, charge: true, retired: true, base: [...u.dock], path });
+      u.estBase = [u.dock[0], u.dock[1], u.dock[2]];
+      u.trueBase = [u.dock[0] + rng.gauss(0.015), u.dock[1] + rng.gauss(0.015), u.dock[2] + rng.gauss(0.2 * D2R)];
+      u.charges++;
+      u.done = true;
+      return false;
+    }
     u.clock += u.chargeS;
     emit({ type: 'charge', unit: u.id, t0, t1: u.clock });
     say(`  ${u.id}: battery low after ${((t0 - u.chargedAt) / 60).toFixed(0)} min (${u.loadW.toFixed(0)} W mean load); charging ${(u.chargeS / 60).toFixed(0)} min at the dock`);
@@ -903,6 +914,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     u.trueBase = [u.dock[0] + rng.gauss(0.015), u.dock[1] + rng.gauss(0.015), u.dock[2] + rng.gauss(0.2 * D2R)];
     u.chargedAt = u.clock;
     u.charges++;
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -955,6 +967,20 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     u.airUsed += capT + 1;
     const head: Head = v.head === 1 && u.top ? u.top : { zivid: u.zivid, poseCam: u.poseCam, extrinsicTrue: u.extrinsicTrue, extrinsicCal: u.extrinsicCal };
     return doCapture(u, v, trueSensor, v.sensorPose, camInstant, head);
+  }
+
+  /** a drone that must wait climbs to a 6 m holding height, above every ground robot */
+  function holdHigh(u: UnitState) {
+    if (!u.airborne || u.body[2] >= 5.9) return;
+    const up: [number, number, number] = [u.body[0], u.body[1], 6];
+    const r = dronePlacer.route(u.body, up);
+    if (!r) return;
+    const t = dronePlacer.flightTime(r);
+    emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + t, path: r.map((q) => [...q]) });
+    flyRoute(u, r);
+    u.clock += t;
+    u.airUsed += t;
+    u.body = up;
   }
 
   /** vertical take-off from the swap station to the 1.5 m departure point */
