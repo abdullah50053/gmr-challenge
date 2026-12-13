@@ -24,7 +24,7 @@ frame) plus `scan.run.json` (poses, paths, collisions, timing). No API keys or n
 
 The submitted system (`configs/systems/baseline_1u1d2t1c.yaml`) is the default, so `--system` can be
 left out. Useful flags: `--max-sim <s>` (sim-time cap, default 10800), `--max-wall <s>` (compute cap,
-default 7200; a full-size 787 takes about two hours on an Apple M5 Pro), `--seed <n>`, `--hangar <stl>`.
+default 10800; a full-size 787 needs about 6,900 s on an Apple M5 Pro, so slower machines keep some margin), `--seed <n>`, `--hangar <stl>`.
 
 ### Web app
 

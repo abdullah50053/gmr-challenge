@@ -23,7 +23,7 @@ const { values: a } = parseArgs({
     seed: { type: 'string', default: '1' },
     dwell: { type: 'string', default: '10' },
     'max-sim': { type: 'string', default: '10800' },
-    'max-wall': { type: 'string', default: '7200' }, // a full-size 787 needs ~3,300 s of compute
+    'max-wall': { type: 'string', default: '10800' }, // a full-size 787 needs ~6,900 s of compute on an M5 Pro
     decimate: { type: 'string', default: '6' },
   },
 });
