@@ -11,5 +11,5 @@ max_speed_mps: 0.8
 max_accel_mps2: 0.5
 footprint_m: { length: 0.80, width: 0.58, height: 0.30 }
 power: { type: battery, battery_wh: 1630, watts: 125, runtime_min: 780, charge_min: 52 }  # Li-NMC 47.7 V 34.2 Ah; 13 h datasheet runtime without top module; 10-90 % in 52 min on MiR Charge 48V. Top-module loads (lift, arm, scanner, PC) are added by the simulator
-price: { usd: 45000, low: 35000, high: 55000, basis: estimate, source: "reseller/integrator listings, to confirm" }
+price: { usd: 45000, low: 35000, high: 55000, basis: estimate, source: "reseller/integrator listings (market estimate, Dec 2026)" }
 model_asset: models/mir250.glb

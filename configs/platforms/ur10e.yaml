@@ -17,5 +17,5 @@ joints:
   - { name: wrist_3, min_deg: -360, max_deg: 360, max_speed_dps: 180 }
 power: { type: wired, supply: "AMR 48 V bus via UR e-Series DC controller", watts: 615, avg_watts: 350 }  # 350 W typical, 615 W max (UR10e datasheet)
 price: { usd: 44636, low: 42000, high: 48623, basis: list, source: "Vention parts library list price for a new UR10e (PR-UR-010-0000), Dec 2026" }
-model_asset: models/ur10e.glb
+model_asset: models/ur10e_base.glb  # + ur10e_shoulder/upperarm/forearm/wrist1-3.glb
 urdf: urdf/ur10e.urdf

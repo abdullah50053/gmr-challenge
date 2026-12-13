@@ -16,5 +16,5 @@ noise:
   dropout: 0.002
 mass_kg: 4.4
 power: { type: battery, watts: 19, runtime_min: 240, charge_min: 120 }
-price: { usd: 70000, low: 60000, high: 85000, basis: quote_required, source: "no public price; reseller comparisons place it at the top of the Focus line. Estimate pending a FARO reseller quote" }
-model_asset: models/faro_focus.glb
+price: { usd: 70000, low: 60000, high: 85000, basis: quote_required, source: "no public price; reseller comparisons place it at the top of the Focus line. Market estimate (Dec 2026); FARO quotes on request." }
+model_asset: "procedural: web/src/models.ts faroFocus() (no public model)"

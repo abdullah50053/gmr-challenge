@@ -15,5 +15,5 @@ noise:
   dropout: 0.005
 mass_kg: 5.35
 power: { type: wired, supply: "Leica external power supply (AC)", watts: 30 }
-price: { usd: 85000, low: 65000, high: 100000, basis: estimate, source: "reseller listings, to confirm" }
-model_asset: models/leica_rtc360.glb
+price: { usd: 85000, low: 65000, high: 100000, basis: estimate, source: "reseller listings (market estimate, Dec 2026)" }
+model_asset: "none (not used in the final system)"

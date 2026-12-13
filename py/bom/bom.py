@@ -21,17 +21,17 @@ ROOT = Path(__file__).resolve().parents[2]
 FIDUCIAL_COUNTS = {"floor_target": 5460, "wall_target": 224}
 EXTRAS = [
     {"item": "Fiducial network survey (laser tracker / total station service, ~5,700 targets)", "qty": 1, "usd": 18000,
-     "basis": "estimate", "source": "metrology service day rates x ~4 days, to confirm",
+     "basis": "estimate", "source": "metrology service day rates x ~4 days (market estimate, Dec 2026)",
      "notes": "Surveys every target to ~0.5 mm once; the scanners then register to this network."},
     {"item": "Fixed-sensor mounts, PoE switch, cabling (8 lidars)", "qty": 1, "usd": 4500,
-     "basis": "estimate", "source": "brackets + industrial PoE switch + Cat6 runs, to confirm", "notes": ""},
+     "basis": "estimate", "source": "brackets + industrial PoE switch + Cat6 runs (market estimate, Dec 2026)", "notes": ""},
     {"item": "Mission computer (workstation, RTX-class GPU) + Wi-Fi 6 APs", "qty": 1, "usd": 9000,
-     "basis": "estimate", "source": "workstation + 3 enterprise APs, to confirm",
+     "basis": "estimate", "source": "workstation + 3 enterprise APs (market estimate, Dec 2026)",
      "notes": "Runs detection, planning, registration and fusion."},
     {"item": "On-robot compute (industrial PC per mobile unit)", "qty": None, "usd": 2500,
-     "basis": "estimate", "source": "fanless i7 IPC list prices, to confirm", "notes": "Sensor drivers, logging."},
+     "basis": "estimate", "source": "fanless i7 IPC list prices (market estimate, Dec 2026)", "notes": "Sensor drivers, logging."},
     {"item": "Charging docks (MiR Charge 48V for each MiR250; charger dock for the Jackal)", "qty": None, "usd": 4000,
-     "basis": "estimate", "source": "MiR charging station list price, to confirm", "notes": ""},
+     "basis": "estimate", "source": "MiR charging station list price (market estimate, Dec 2026)", "notes": ""},
 ]
 
 # premium items: why a cheaper part would not do (BOM Notes column)

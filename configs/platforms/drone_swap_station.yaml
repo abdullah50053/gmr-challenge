@@ -8,5 +8,5 @@ spec_notes: "Autonomous landing pad with robotic battery swap (~3 min) and charg
 mass_kg: 150
 payload_kg: 0
 power: { type: wired, supply: "230 V AC", watts: 1500 }
-price: { usd: 60000, low: 40000, high: 90000, basis: quote_required, source: "no public price; estimate from drone-in-a-box station prices, to confirm" }
-model_asset: models/drone_station.glb
+price: { usd: 60000, low: 40000, high: 90000, basis: quote_required, source: "no public price; estimate from drone-in-a-box station prices (market estimate, Dec 2026)" }
+model_asset: "procedural: web/src/main.ts station deck (no public model)"

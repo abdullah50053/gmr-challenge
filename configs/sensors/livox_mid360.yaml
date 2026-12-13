@@ -15,4 +15,4 @@ noise:
 mass_kg: 0.265
 power: { type: wired, supply: "PoE/12 V via 1-to-3 splitter cable", watts: 6.5 }
 price: { usd: 979, basis: list, source: "store.dji.com list price, Dec 2026 (was $749 at launch)" }
-model_asset: models/livox_mid360.glb
+model_asset: models/mid360.glb  # Livox download center STEP, converted

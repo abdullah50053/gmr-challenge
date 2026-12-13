@@ -40,6 +40,21 @@ export class TruthScene {
     this.occluders = bvhs;
   }
 
+  /** other robots as occluders: vertical cylinders in world frame (one merged mesh, one BVH) */
+  setRobots(cyl: { x: number; y: number; z0: number; z1: number; r: number }[]) {
+    if (!cyl.length) { this.occluders = []; return; }
+    const N = 16, tri: number[] = [];
+    for (const c of cyl) {
+      for (let k = 0; k < N; k++) {
+        const a0 = (2 * Math.PI * k) / N, a1 = (2 * Math.PI * (k + 1)) / N;
+        const x0 = c.x + c.r * Math.cos(a0), y0 = c.y + c.r * Math.sin(a0), x1 = c.x + c.r * Math.cos(a1), y1 = c.y + c.r * Math.sin(a1);
+        tri.push(x0, y0, c.z0, x1, y1, c.z0, x1, y1, c.z1, x0, y0, c.z0, x1, y1, c.z1, x0, y0, c.z1);
+        tri.push(c.x, c.y, c.z1, x0, y0, c.z1, x1, y1, c.z1, c.x, c.y, c.z0, x1, y1, c.z0, x0, y0, c.z0);
+      }
+    }
+    this.occluders = [buildBVH({ positions: new Float32Array(tri) } as TriMesh)];
+  }
+
   /** Cast rays given in the sensor frame from the sensor's TRUE pose. */
   cast(pose: Pose, dirs: Float32Array, count: number, maxRange: number, out?: CastResult): CastResult {
     const res = out ?? { dist: new Float32Array(count), cosInc: new Float32Array(count), label: new Uint8Array(count) };

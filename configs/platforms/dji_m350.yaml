@@ -11,5 +11,5 @@ max_speed_mps: 2.5
 max_accel_mps2: 1.5
 footprint_m: { length: 1.3, width: 1.3, height: 0.45 }
 power: { type: battery, watts: 900, runtime_min: 25, charge_min: 60, swap_min: 3 }
-price: { usd: 14000, low: 11000, high: 17000, basis: estimate, source: "DJI Enterprise dealer listings (M350 RTK combo), to confirm" }
-model_asset: models/dji_m350.glb
+price: { usd: 14000, low: 11000, high: 17000, basis: estimate, source: "DJI Enterprise dealer listings (M350 RTK combo) (market estimate, Dec 2026)" }
+model_asset: models/m350.glb  # DJI download center STEP, converted

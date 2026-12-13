@@ -63,7 +63,7 @@ fetch(hangarUrl)
 
 // fiducials (surveyed targets)
 const fidGroup = new THREE.Group();
-fidGroup.visible = false;
+fidGroup.visible = true; // surveyed targets shown from the start (toggle: fiducials)
 scene.add(fidGroup);
 {
   const targets = hangarTargetLayout({ floorSpacing: 1.0, floorSize: 0.4, wallSpacing: 6, wallSize: 1.0, roofSpacing: 8, roofSize: 1.2 });
@@ -175,15 +175,28 @@ function addUnit(id: string, kind: 'ground' | 'drone' | 'tls' | 'crawler', dock:
     ring.position.set(dock[0], dock[1], dock[2] + 0.305);
     dynamic.add(deck, ring);
   }
+  if (kind === 'drone') obj.rotation.order = 'ZYX'; // yaw, then pitch about the body axis
   const pathLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: kind === 'drone' ? 0xb18cff : kind === 'tls' ? 0x5ee08a : kind === 'crawler' ? 0xf2c200 : 0xf2a541, transparent: true, opacity: 0.55 }));
   pathsGroup.add(pathLine);
   units.set(id, { id, kind, obj, path: [obj.position.x, obj.position.y, obj.position.z + 0.05], pathLine, move: null, status: 'docked', captures: 0, arm, lift, point });
 }
 function extendPath(u: UnitViz, p: number[]) {
   u.path.push(p[0], p[1], (u.kind === 'drone' ? p[2] : 0.05));
-  u.pathLine.geometry.dispose();
-  u.pathLine.geometry = new THREE.BufferGeometry();
-  u.pathLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(u.path, 3));
+  const g = u.pathLine.geometry;
+  let attr = g.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!attr || attr.array.length < u.path.length) {
+    // grow by doubling, so a long run costs O(N) copies in total
+    const buf = new Float32Array(Math.max(3072, (attr?.array.length ?? 0) * 2));
+    buf.set(u.path);
+    attr = new THREE.BufferAttribute(buf, 3);
+    attr.setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('position', attr);
+  } else {
+    (attr.array as Float32Array).set(u.path.slice(-3), u.path.length - 3);
+    attr.needsUpdate = true;
+  }
+  g.setDrawRange(0, u.path.length / 3);
+  g.computeBoundingSphere();
 }
 
 // scanner frustum (default Zivid 2+ LR110: 52.7 x 42.2 deg, drawn to 1.1 m)
@@ -284,6 +297,12 @@ function apply(e: Ev) {
           u.obj.rotation.z = e.base[2];
           u.point?.(e.sensorR);
         }
+        if (u.kind === 'drone') {
+          // hovering level, nose toward the view direction (the gimbal pitches, the body yaws)
+          const dx = e.sensorR[0], dy = e.sensorR[3];
+          if (Math.hypot(dx, dy) > 0.05) u.obj.rotation.z = Math.atan2(dy, dx);
+          u.obj.rotation.y = 0;
+        }
         extendPath(u, [e.base[0], e.base[1], e.base[2]]);
         u.captures++;
         u.status = e.ok ? 'scanning' : 'pose rejected';
@@ -338,6 +357,13 @@ function animateUnits() {
     const a = pts[i], b = pts[Math.min(i + 1, pts.length - 1)], t = seg[i] ? s / seg[i] : 1;
     u.obj.position.set(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, u.kind === 'drone' ? a[2] + (b[2] - a[2]) * t : 0);
     if (u.kind !== 'drone' && seg[i]) u.obj.rotation.z = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    if (u.kind === 'drone' && seg[i]) {
+      // flight attitude: nose along the horizontal track, pitched forward up to ~6 deg in cruise,
+      // level in vertical climbs and descents (take-off, landing, holding climbs)
+      const h = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (h > 0.05) u.obj.rotation.z = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      u.obj.rotation.y = f > 0 && f < 1 ? 0.1 * (h / seg[i]) : 0;
+    }
   }
 }
 const fmt = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;

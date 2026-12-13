@@ -19,7 +19,7 @@ import { TruthScene, LABEL_OBJECT } from '../truth/scene.js';
 import { measure } from '../truth/measure.js';
 import { observeTargets, observeTlsTargets } from '../truth/fiducialObs.js';
 import { checkUnit, checkDrone, type CollisionEvent } from '../truth/collision.js';
-import { Fleet } from '../truth/fleet.js';
+import { Fleet, bodyParts } from '../truth/fleet.js';
 import { generateRays, rangeSigma } from '../common/sensors.js';
 import { poseFromXYZRPY, perturb, perturbAbout, compose, invert, lookAlong, transformPoint, type Pose } from '../common/pose.js';
 import { Rng } from '../common/rng.js';
@@ -173,6 +173,20 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
 
   // ---------- shared measurement -> pipeline path ----------
   let roiGate: { min: number[]; max: number[] } | null = null;
+  /** Other robots in view: the truth scene casts sensor rays against their bodies, and the fleet
+   *  manager masks returns that fall on them, using their commanded positions (inflated 0.1 m). */
+  let robotMask: { x: number; y: number; r2: number; z0: number; z1: number }[] = [];
+  function onRobot(x: number, y: number, z: number): boolean {
+    for (const m of robotMask) if (z > m.z0 && z < m.z1 && (x - m.x) ** 2 + (y - m.y) ** 2 < m.r2) return true;
+    return false;
+  }
+  function robotsAround(u: { id: string }, t: number) {
+    const cyl: { x: number; y: number; z0: number; z1: number; r: number }[] = [];
+    for (const o of fleet.occupants(u.id, t)) for (const c of bodyParts(o.kind)) cyl.push({ x: o.p[0], y: o.p[1], z0: (o.p[2] ?? 0) + c.z0, z1: (o.p[2] ?? 0) + c.z1, r: c.r });
+    truth.setRobots(cyl);
+    robotMask = cyl.map((c) => ({ x: c.x, y: c.y, r2: (c.r + 0.1) ** 2, z0: c.z0 - 0.1, z1: c.z1 + 0.1 }));
+  }
+
   function ingest(scan: Scan, spec: SensorSpec, estPose: Pose, poseSigmaT: number, poseSigmaR: number, opts: { precise: boolean; occStride: number; t: number; noFloorFix?: boolean; previewEvery?: number }) {
     let floorInfo: any = null;
     if (opts.precise && !opts.noFloorFix) {
@@ -210,7 +224,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         continue;
       }
       const px = o[0] + wx * r, py = o[1] + wy * r, pz = o[2] + wz * r;
+      // returns on our own robots still count as obstacles in the navigation map (conservative),
+      // but never enter the point cloud or the coverage map
       if (i % opts.occStride === 0) occ.integrateRay(o[0], o[1], o[2], px, py, pz, true);
+      if (onRobot(px, py, pz)) continue;
       const s = Math.hypot(rangeSigma(spec, r), poseSigmaT + poseSigmaR * r);
       if (opts.precise) {
         // tight floor removal after floor-plane registration; elsewhere the plain hangar crop
@@ -383,6 +400,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const truePose = poseFromXYZRPY(tb[0], tb[1], mastZ, Math.PI, 0, tb[2]); // mounted inverted: looks down/around
     const estPose = poseFromXYZRPY(eb[0], eb[1], mastZ, Math.PI, 0, eb[2]);
     const rays = generateRays(u.lidar.spec, { dwell_s: dwell }, rng.fork(11));
+    robotsAround(u, u.clock);
     const { scan } = measure(truth, u.lidar.spec, u.lidar.inst, truePose, rays, u.clock, rng.fork(12));
     ingest(scan, u.lidar.spec, estPose, 0.015, 0.2 * D2R, { precise: false, occStride: 2, t: u.clock });
   }
@@ -824,6 +842,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const chunks = Math.max(1, Math.ceil(estRays / 12e6));
     let rayCount = 0, sweepS = 0, added = 0;
     const ang = spec.noise.angular_sigma_deg * D2R;
+    robotsAround(u, u.clock);
     for (let c = 0; c < chunks; c++) {
       const a0 = w.azMin + ((w.azMax - w.azMin) * c) / chunks, a1 = w.azMin + ((w.azMax - w.azMin) * (c + 1)) / chunks;
       const rays = generateRays(spec, { step_deg: st.step, az_min_deg: a0, az_max_deg: a1, el_min_deg: w.elMin, el_max_deg: w.elMax }, rng.fork(500 + stats.captures * 16 + c));
@@ -893,6 +912,14 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const path = grid.path([u.estBase[0], u.estBase[1]], [u.dock[0], u.dock[1]]) ?? [[u.estBase[0], u.estBase[1]], [u.dock[0], u.dock[1]]];
     const L = pathLength(path);
     emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + L / speed, path: path.map((q) => [q[0], q[1], 0]) });
+    // object and hangar collision check along the drive home, as for every other drive
+    const fp = u.kind === 'crawler' ? { length: 0.508, width: 0.43, height: 0.25 } : g.footprint;
+    const topZ = u.kind === 'crawler' ? 0.25 : shoulderZRange(g)[0];
+    for (let s = 0; s <= L; s += 0.4) {
+      const p = pointAlong(path, s);
+      const ev = checkUnit({ unit: u.id, base: [p[0], p[1], 0], footprint: fp, liftTopZ: topZ, shoulder: [p[0], p[1], topZ], sensor: [p[0], p[1], u.kind === 'crawler' ? CG.stowedHeight - 0.08 : topZ + 0.35] }, u.clock + s / speed, truthTargets);
+      if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: 'collision', ev: e }); }
+    }
     u.clock += L / speed;
     const t0 = u.clock;
     if (u.chargeS > 3600) {
@@ -1043,6 +1070,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const sp = v.sensorPose.t;
     // capture: Zivid + pose camera at the same instant
     const rays = generateRays(hd.zivid.spec, { decimate: opt.zividDecimate }, rng.fork(200 + stats.captures));
+    robotsAround(u, u.clock);
     const { scan, truthLabels } = measure(truth, hd.zivid.spec, hd.zivid.inst, trueSensor, rays, u.clock, rng.fork(300 + stats.captures));
     let est = odomSensor, sT = 0.02, sR = 0.2 * D2R, pnpOk = false, pnpInfo: any = null;
     if (hd.poseCam && cam) {

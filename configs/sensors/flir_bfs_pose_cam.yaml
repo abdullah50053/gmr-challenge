@@ -13,4 +13,4 @@ noise:
 mass_kg: 0.09
 power: { type: wired, supply: "PoE from host platform", watts: 3 }
 price: { usd: 2400, low: 2200, high: 2700, basis: list, source: "BFS-PGE-122S6M-C $2,019 (Teledyne / Loretech list, Dec 2026) + ~6 mm C-mount wide-angle lens ~$380 (estimate)" }
-model_asset: models/flir_blackfly_s.glb
+model_asset: "procedural: web/src/models.ts poseCam() (no public model)"

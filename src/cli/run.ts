@@ -17,13 +17,13 @@ const { values: a } = parseArgs({
   options: {
     object: { type: 'string' },
     hangar: { type: 'string', default: 'assets/Hangar_model.stl' },
-    system: { type: 'string', default: 'configs/systems/smoke.yaml' },
+    system: { type: 'string', default: 'configs/systems/baseline_1u1d2t1c.yaml' },
     out: { type: 'string', default: 'runs/latest/scan.ply' },
     log: { type: 'string' },
     seed: { type: 'string', default: '1' },
     dwell: { type: 'string', default: '10' },
     'max-sim': { type: 'string', default: '10800' },
-    'max-wall': { type: 'string', default: '900' },
+    'max-wall': { type: 'string', default: '7200' }, // a full-size 787 needs ~3,300 s of compute
     decimate: { type: 'string', default: '6' },
   },
 });

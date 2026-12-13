@@ -10,3 +10,9 @@ assets/sample/scan.ply
 py/experiments/*.sqlite
 objects/
 assets/models_src/
+
+# Office lock files
+~$*
+# local agent files (launch.json is shared: it starts the web app)
+.claude/*
+!.claude/launch.json

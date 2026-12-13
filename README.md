@@ -22,8 +22,9 @@ npm run sim -- --object assets/sample/b787_10.stl --system configs/systems/basel
 The run prints progress and writes `scan.ply` (binary little-endian, `float x y z`, metres, hangar
 frame) plus `scan.run.json` (poses, paths, collisions, timing). No API keys or network access are needed.
 
-Useful flags: `--max-sim <s>` (sim-time cap, default 10800), `--max-wall <s>` (compute cap),
-`--seed <n>`, `--hangar <stl>`.
+The submitted system (`configs/systems/baseline_1u1d2t1c.yaml`) is the default, so `--system` can be
+left out. Useful flags: `--max-sim <s>` (sim-time cap, default 10800), `--max-wall <s>` (compute cap,
+default 7200; a full-size 787 takes about 55 min on an Apple M5 Pro), `--seed <n>`, `--hangar <stl>`.
 
 ### Web app
 

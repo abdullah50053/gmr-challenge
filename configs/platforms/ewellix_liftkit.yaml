@@ -9,5 +9,5 @@ mass_kg: 45
 payload_kg: 100
 max_speed_mps: 0.05
 power: { type: wired, supply: "AMR 48 V bus via DC-DC", watts: 300, avg_watts: 60 }  # moves a few % of the time
-price: { usd: 15000, low: 10000, high: 20000, basis: estimate, source: "integrator listings, to confirm" }
-model_asset: models/ewellix_liftkit.glb
+price: { usd: 15000, low: 10000, high: 20000, basis: estimate, source: "integrator listings (market estimate, Dec 2026)" }
+model_asset: "procedural: web/src/models.ts liftColumn() (no public model)"
