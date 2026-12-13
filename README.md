@@ -65,7 +65,7 @@ python3 -m venv .venv && .venv/bin/pip install -r py/requirements.txt
 The scorer reproduces GMR's published sample numbers (0.13% at 3 mm, 10.9% at 100 mm), so we use
 it as a proxy for the judges' metric.
 
-## The system (baseline_1u1d2t1c, 18 perception sensors, $630,614)
+## The system (baseline_1u1d2t1c, 18 perception sensors, $629,214)
 
 | Tier | Hardware | Job |
 |---|---|---|

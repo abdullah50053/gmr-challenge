@@ -28,9 +28,12 @@ EXTRAS = [
     {"item": "Mission computer (workstation, RTX-class GPU) + Wi-Fi 6 APs", "qty": 1, "usd": 9000,
      "basis": "estimate", "source": "workstation + 3 enterprise APs (market estimate, Dec 2026)",
      "notes": "Runs detection, planning, registration and fusion."},
-    {"item": "On-robot compute (industrial PC per mobile unit)", "qty": None, "usd": 2500,
-     "basis": "estimate", "source": "fanless i7 IPC list prices (market estimate, Dec 2026)", "notes": "Sensor drivers, logging."},
-    {"item": "Charging docks (MiR Charge 48V for each MiR250; charger dock for the Jackal)", "qty": None, "usd": 4000,
+    {"item": "On-robot compute (fanless industrial PC per ground unit)", "qty": None, "per": "ground", "usd": 2500,
+     "basis": "estimate", "source": "fanless i7 IPC list prices (market estimate, Dec 2026)", "notes": "Sensor drivers, logging (~1.5-2 kg, ground units only)."},
+    {"item": "Drone onboard computer (NVIDIA Jetson Orin NX 16 GB module on a compact carrier board)", "qty": None, "per": "drone", "usd": 1100,
+     "basis": "estimate", "source": "Orin NX 16 GB carrier-board kit list prices, e.g. Seeed reComputer J4012 (market estimate, Dec 2026)",
+     "notes": "~0.2 kg, inside the drone's 2.7 kg payload budget (counted in its ~0.4 kg computer and wiring allowance)."},
+    {"item": "Charging docks (MiR Charge 48V for each MiR250; charger dock for the Jackal)", "qty": None, "per": "ground", "usd": 4000,
      "basis": "estimate", "source": "MiR charging station list price (market estimate, Dec 2026)", "notes": ""},
 ]
 
@@ -84,7 +87,9 @@ def build(system_file: str):
             low=pr.get("low"), high=pr.get("high"), basis=pr["basis"], source=pr["source"],
             datasheet=c.get("datasheet_url", ""), verified=c.get("verified", False), notes=NOTES.get(pid, ""), config=c["_file"]))
     for e in EXTRAS:
-        q = e["qty"] if e["qty"] is not None else (mobile_units if "robot" in e["item"] else ground_units)
+        q = e["qty"] if e["qty"] is not None else {"ground": ground_units, "drone": mobile_units - ground_units}.get(e.get("per"), mobile_units)
+        if q == 0:
+            continue
         lines.append(OrderedDict(category="integration", item=e["item"], id="", qty=q, unit_usd=e["usd"], ext_usd=e["usd"] * q,
                                  low=None, high=None, basis=e["basis"], source=e["source"], datasheet="", verified=False, notes=e["notes"], config=""))
     order = {"perception sensor": 0, "amr": 1, "lift": 2, "arm": 3, "pan_tilt": 3, "drone": 4, "mount": 5, "fiducial": 6, "integration": 7}

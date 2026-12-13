@@ -276,18 +276,18 @@
     },
     {
       "category": "integration",
-      "item": "On-robot compute (industrial PC per mobile unit)",
+      "item": "On-robot compute (fanless industrial PC per ground unit)",
       "id": "",
-      "qty": 5,
+      "qty": 4,
       "unit_usd": 2500,
-      "ext_usd": 12500,
+      "ext_usd": 10000,
       "low": null,
       "high": null,
       "basis": "estimate",
       "source": "fanless i7 IPC list prices (market estimate, Dec 2026)",
       "datasheet": "",
       "verified": false,
-      "notes": "Sensor drivers, logging.",
+      "notes": "Sensor drivers, logging (~1.5-2 kg, ground units only).",
       "config": ""
     },
     {
@@ -321,8 +321,24 @@
       "verified": false,
       "notes": "",
       "config": ""
+    },
+    {
+      "category": "integration",
+      "item": "Drone onboard computer (NVIDIA Jetson Orin NX 16 GB module on a compact carrier board)",
+      "id": "",
+      "qty": 1,
+      "unit_usd": 1100,
+      "ext_usd": 1100,
+      "low": null,
+      "high": null,
+      "basis": "estimate",
+      "source": "Orin NX 16 GB carrier-board kit list prices, e.g. Seeed reComputer J4012 (market estimate, Dec 2026)",
+      "datasheet": "",
+      "verified": false,
+      "notes": "~0.2 kg, inside the drone's 2.7 kg payload budget (counted in its ~0.4 kg computer and wiring allowance).",
+      "config": ""
     }
   ],
-  "total_usd": 630614,
+  "total_usd": 629214,
   "perception_sensors": 18
 }

@@ -2,7 +2,7 @@
 
 1 arm unit (MiR250 + LIFTKIT + UR10e + Zivid 2+ LR110 + pose camera + mast Mid-360), 1 underbody crawler (Clearpath Jackal + FLIR PTU-5 + Zivid 2+ M60 looking up + front + side body pose cameras), 2 stop-and-go TLS units, 1 scanning drone (DJI M350 RTK, one Zivid 2+ LR110 + pose camera on a Gremsy two-axis gimbal), 8 fixed Mid-360. 18 perception sensors.
 
-Perception sensors: **18 / 20**. Total: **$630,614**
+Perception sensors: **18 / 20**. Total: **$629,214**
 
 | Item | Qty | Unit (USD) | Extended (USD) | Price basis / source | Notes |
 |---|---:|---:|---:|---|---|
@@ -23,7 +23,8 @@ Perception sensors: **18 / 20**. Total: **$630,614**
 | Printed in house Coded target panel, 1.0 m, aluminium composite | 224 | 60 | 13,440 | estimate: ACM panel print cost (market estimate, Dec 2026) |  |
 | Fiducial network survey (laser tracker / total station service, ~5,700 targets) | 1 | 18,000 | 18,000 | estimate: metrology service day rates x ~4 days (market estimate, Dec 2026) | Surveys every target to ~0.5 mm once; the scanners then register to this network. |
 | Charging docks (MiR Charge 48V for each MiR250; charger dock for the Jackal) | 4 | 4,000 | 16,000 | estimate: MiR charging station list price (market estimate, Dec 2026) |  |
-| On-robot compute (industrial PC per mobile unit) | 5 | 2,500 | 12,500 | estimate: fanless i7 IPC list prices (market estimate, Dec 2026) | Sensor drivers, logging. |
+| On-robot compute (fanless industrial PC per ground unit) | 4 | 2,500 | 10,000 | estimate: fanless i7 IPC list prices (market estimate, Dec 2026) | Sensor drivers, logging (~1.5-2 kg, ground units only). |
 | Mission computer (workstation, RTX-class GPU) + Wi-Fi 6 APs | 1 | 9,000 | 9,000 | estimate: workstation + 3 enterprise APs (market estimate, Dec 2026) | Runs detection, planning, registration and fusion. |
 | Fixed-sensor mounts, PoE switch, cabling (8 lidars) | 1 | 4,500 | 4,500 | estimate: brackets + industrial PoE switch + Cat6 runs (market estimate, Dec 2026) |  |
-| **Total** | | | **630,614** | | |
+| Drone onboard computer (NVIDIA Jetson Orin NX 16 GB module on a compact carrier board) | 1 | 1,100 | 1,100 | estimate: Orin NX 16 GB carrier-board kit list prices, e.g. Seeed reComputer J4012 (market estimate, Dec 2026) | ~0.2 kg, inside the drone's 2.7 kg payload budget (counted in its ~0.4 kg computer and wiring allowance). |
+| **Total** | | | **629,214** | | |

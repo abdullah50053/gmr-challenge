@@ -14,7 +14,8 @@ const raw = (glob: Record<string, unknown>) => Object.values(glob) as string[];
 const sensors = raw(import.meta.glob('../../configs/sensors/*.yaml', { query: '?raw', import: 'default', eager: true }));
 const platforms = raw(import.meta.glob('../../configs/platforms/*.yaml', { query: '?raw', import: 'default', eager: true }));
 const fiducials = raw(import.meta.glob('../../configs/fiducials/*.yaml', { query: '?raw', import: 'default', eager: true }));
-const systems = import.meta.glob('../../configs/systems/*.yaml', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+// smoke.yaml is a developer smoke test, not a scanning system: kept out of the web app's System list
+const systems = Object.fromEntries(Object.entries(import.meta.glob('../../configs/systems/*.yaml', { query: '?raw', import: 'default', eager: true }) as Record<string, string>).filter(([k]) => !k.endsWith('/smoke.yaml')));
 const systemByName = Object.fromEntries(Object.entries(systems).map(([k, v]) => [k.split('/').pop()!.replace(/\.yaml$/, ''), v]));
 
 export interface RunRequest {

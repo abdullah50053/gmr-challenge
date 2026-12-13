@@ -135,7 +135,7 @@ All numbers come from our scorer, which reproduces GMR's published sample result
 | 1 arm unit + underbody crawler, before fleet rules | 82.7% | 95.0% | 39 min (max 69) | 1.03 mm |
 | Same, with batteries and fleet deconfliction (two-head drone, over its payload) | 81.5% | 94.4% | 34 min (max 73) | 1.04 mm |
 | One-head drone within its payload | 81.0% | 94.1% | 31 min (max 71) | 1.04 mm |
-| **Final: laser setups planned to 16 m, collision-safe free-space rules ($630,614)** | **81.4%** | **95.5%** | **32 min** (max 63) | **1.25 mm** |
+| **Final: laser setups planned to 16 m, collision-safe free-space rules ($629,214)** | **81.4%** | **95.5%** | **32 min** (max 63) | **1.25 mm** |
 
 Earlier rows were run before two datasheet corrections (Zivid LR110 working range 0.7–1.7 m, Zivid 2+ M60 field of view) and a navigation fix. The last row is the submitted code. Between the two crawler rows we added what the rules require and the earlier code lacked: battery runtimes for every ground unit, robot-to-robot collision checks, and the fleet-manager rule that keeps robots apart. Robots now wait for each other instead of sharing space; that costs 1.2 points of mean coverage. Dropping the drone's second scanner to stay within its payload cost another 0.5 points.
 
