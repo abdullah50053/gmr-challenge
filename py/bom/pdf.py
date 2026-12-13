@@ -113,7 +113,11 @@ def md_flow(md: str, base: Path, width):
                 i += 1
             n = max(len(r) for r in rows)
             rows = [r + [""] * (n - len(r)) for r in rows]
-            t = Table(rows, colWidths=[width / n] * n, repeatRows=1)
+            # column widths follow the content: the longest cell text per column, square-rooted so long
+            # columns do not starve short ones, with a floor for narrow columns such as "#"
+            lens = [max(len(re.sub(r"<[^>]+>", "", r[c].text)) if hasattr(r[c], "text") else 1 for r in rows) for c in range(n)]
+            wts = [max(4.0, L) ** 0.5 for L in lens]
+            t = Table(rows, colWidths=[width * w / sum(wts) for w in wts], repeatRows=1)
             t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8edf3")), ("GRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#b8c2cc")), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
             flow += [t, Spacer(1, 6)]
             continue

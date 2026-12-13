@@ -65,13 +65,18 @@ Design rules we kept:
    Scans with a rejected pose are not fused.
 6. **Fusion and output.** A 4 mm hash grid keeps the lowest-noise point per cell. Lidar points are dropped
    wherever precise points exist; hangar points are cropped. Output: binary PLY, `float x y z`, hangar frame.
-7. **Stop.** When no reachable view adds coverage, or the last 10 minutes added less than 3% new surface.
+7. **Fleet deconfliction.** The mission computer knows every robot's commanded path and estimated stop. A
+   unit may not drive, fly or stop where it would overlap another robot's track or parking spot while it
+   works there; it waits (20 s at a time) or picks another view. Ground robots have right of way: a drone
+   that has to wait climbs to 6 m, above every ground robot, and a finished drone lands at once. A view
+   blocked by a robot that has finished, or after about 5 minutes of waiting, is given up.
+8. **Stop.** When no reachable view adds coverage, or the last 10 minutes added less than 3% new surface.
 
 ### The disqualification firewall
 
 The object STL goes only to `src/truth/` (ray casting for sensor simulation, collision checks).
 `src/pipeline/` cannot import `truth/` or the file system; an import-graph check and an ESLint rule enforce
-this in CI. The pipeline gets only what real sensors report: ranges along nominal ray directions, pixel
+this (`npm run check`). The pipeline gets only what real sensors report: ranges along nominal ray directions, pixel
 observations of targets, the surveyed target list, our own hardware specs and the hangar map.
 
 ## 4. Simulation fidelity
@@ -88,8 +93,8 @@ observations of targets, the surveyed target list, our own hardware specs and th
 - Batteries: each ground unit's runtime is its pack energy divided by the mean draw of the platform and
   everything it powers, plus a 40 W PC (MiR250 1.63 kWh with lift, UR10e, scanner and cameras: about 2.6 h;
   Jackal 270 Wh with pan-tilt, scanner and two cameras: about 2 h; laser-scanner units are limited by the FARO
-  battery, 4 h). A unit that would cut into a 10 min reserve drives back to its dock and charges (MiR 52 min,
-  Jackal 4 h). The drone flies 25 min per battery with its two-scanner payload, then returns, lands on its
+  battery, 4 h). A MiR unit that would cut into a 10 min reserve drives back to its dock and charges (52 min);
+  the Jackal, with a 4 h recharge, docks and ends its part of the mission. The drone flies 25 min per battery with its two-scanner payload, then returns, lands on its
   swap station and takes off again after a 3 min automatic swap.
 
 ### Viewer and product models
@@ -113,11 +118,13 @@ All numbers come from our scorer, which reproduces GMR's published sample result
 | Arm units + drone (no laser scanners) | 73.4% | 94.3% | 85 min | 1.78 mm |
 | + 2 stop-and-go laser scanners, auto-stop (2 arm units) | 78.9% | 94.9% | 28 min (max 51) | 1.16 mm |
 | Same with 1 arm unit (cost cut, $599k) | 77.0% | 93.4% | 33 min | 1.01 mm |
-| **Final: 1 arm unit + underbody crawler ($644,634)** | **82.7%** | **95.0%** | **39 min** (max 69) | **1.03 mm** |
+| 1 arm unit + underbody crawler, before fleet rules | 82.7% | 95.0% | 39 min (max 69) | 1.03 mm |
+| **Final: same, with batteries and fleet deconfliction ($644,634)** | **81.5%** | **94.4%** | **34 min** (max 73) | **1.04 mm** |
 
-Earlier rows were run before two datasheet corrections (Zivid LR110 working range 0.7–1.7 m, Zivid 2+ M60 field of view) and a navigation fix; the final row uses the corrected configs and final code.
+Earlier rows were run before two datasheet corrections (Zivid LR110 working range 0.7–1.7 m, Zivid 2+ M60 field of view) and a navigation fix. The last row is the submitted code. Between the two crawler rows we added what the rules require and the earlier code lacked: battery runtimes for every ground unit, robot-to-robot collision checks, and the fleet-manager rule that keeps robots apart. Robots now wait for each other instead of sharing space; that costs 1.2 points of mean coverage. Across the 18 runs: no collision with the object or the hangar; 10 brief robot-to-robot contacts within our conservative robot envelopes in 5 runs, all detected, drawn and logged.
 
-Full-size 787 (2,128 m² of surface), final system: **74.6% within 3 mm, 92.6% within 100 mm, RMS 1.30 mm, 92 min**
+Full-size 787 (2,128 m² of surface), final system: **72.4% within 3 mm, 91.9% within 100 mm, RMS 1.35 mm, 76 min**,
+no collisions
 (the arm-and-drone system covered 49% / 80% and hit the 3 h limit). The crawler adds little on the real 787:
 its belly and wings are 2–5 m up, above the crawler's ~1.5 m reach, and are covered by the laser scanners and drone. For reference, the published field
 mean is 73.8% coverage within 100 mm, 8.2 mm RMS and 48 min.
@@ -126,7 +133,7 @@ What the underbody crawler changed (see `docs/RESEARCH.md` for the industry surv
 by the time the laser scanners were in, tops and sides were 94–100% covered and nearly all remaining loss was on
 down-facing surfaces. The crawler scans them from below: aircraft-like objects 73% → 94% and 71% → 95%,
 scaled 787 70% → 78% and 85% → 91%, table with undercut 55% → 70%. It costs less than the second arm
-unit it replaced, but adds about 11 min of mean mission time (28 → 39 min; field mean 48 min).
+unit it replaced, but adds about 11 min of mean mission time (28 → 39 min before the fleet rules; field mean 48 min).
 
 What the laser scanners changed: large surfaces are covered in a few minutes, so the arm and drone units
 spend their time only on pockets, edges and tops. Tank on stand 62% → 81% (82 → 19 min), overhang frame

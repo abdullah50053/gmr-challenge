@@ -66,17 +66,18 @@ Same 18 random test objects, one seed, no per-object tuning:
 |---|---|---|---|---|---|
 | 2 arm units + drone + 2 laser scanners | $734k | 78.9% | 94.9% | 28 min | 1.16 mm |
 | 1 arm unit + drone + 2 laser scanners | $599k | 77.0% | 93.4% | 33 min | 1.01 mm |
-| **1 arm unit + crawler + drone + 2 laser scanners** | **$645k** | **82.7%** | **95.0%** | 39 min | 1.03 mm |
+| 1 arm unit + crawler + drone + 2 laser scanners | $645k | 82.7% | 95.0% | 39 min | 1.03 mm |
+| **Same, submitted (batteries + fleet deconfliction)** | **$645k** | **81.5%** | **94.4%** | **34 min** | **1.04 mm** |
 
-Earlier rows were run before two datasheet corrections (Zivid LR110 working range 0.7–1.7 m, Zivid 2+ M60 field of view) and a navigation fix; the final row uses the corrected configs and final code.
+Earlier rows were run before two datasheet corrections (Zivid LR110 working range 0.7–1.7 m, Zivid 2+ M60 field of view) and a navigation fix. The last row adds battery runtimes and the fleet rule that keeps robots apart (see the write-up); robots now wait for each other, which costs 1.2 points.
 
-Largest gains: aircraft-like 73.4% → 94.0% and 71.4% → 95.0%, table with undercut 54.6% → 69.9%,
+Largest crawler gains (before the fleet rules): aircraft-like 73.4% → 94.0% and 71.4% → 95.0%, table with undercut 54.6% → 69.9%,
 scaled 787 70.1% → 78.0% and 85.3% → 91.3%. On an aircraft-like object the crawler's median pose error
 was 1.8 mm (arm unit 0.7 mm, drone 1.4 mm, laser scanners 0.4–0.5 mm). On GMR's full-size 787 the gain
-is small (74.0% → 74.6%): its undersides are 2–5 m up, beyond the crawler's reach.
+is small (74.0% → 74.6% before the fleet rules; 72.4% submitted): its undersides are 2–5 m up, beyond the crawler's reach.
 
 The cost is time: the crawler makes several hundred small captures on an aircraft, so the mean mission
-grows from 28 to 39 min (field mean 48 min). We kept it because coverage carries 30% of the score
+grows from 28 to 39 min (34 min with the fleet rules; field mean 48 min). We kept it because coverage carries 30% of the score
 against time's 20%, and because it is cheaper than the second arm unit it replaced.
 
 Two findings along the way:

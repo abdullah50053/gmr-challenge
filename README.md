@@ -8,7 +8,7 @@ truth side (ray casting and collision checks); the pipeline never sees it.
 - **Local run:** `npm run sim -- --object my_object.stl` → `runs/latest/scan.ply`
 - **Web app:** upload an STL, watch the mission (live or in the background, with fast-forward), download the PLY
 - **Configs:** every sensor, robot and target is a YAML file with a datasheet link, price and source (`configs/`)
-- **BOM + write-up:** `docs/BOM_and_writeup.pdf` (BOM, write-up, and the industry survey in `docs/RESEARCH.md`)
+- **BOM + write-up:** `docs/BOM_and_writeup.pdf` (BOM, write-up, the industry survey in `docs/RESEARCH.md` and the rule-by-rule check in `docs/COMPLIANCE.md`)
 
 ## Quick start
 
@@ -51,7 +51,7 @@ python3 -m venv .venv && .venv/bin/pip install -r py/requirements.txt
 .venv/bin/python -m py.objgen.generate --n 18 --seed 1 --out objects/train    # random test objects
 .venv/bin/python -m py.experiments.batch --system configs/systems/baseline_1u1d2t1c.yaml --objects objects/train --out runs/exp/NAME
 .venv/bin/python -m py.bom.bom --system configs/systems/baseline_1u1d2t1c.yaml --out docs/bom
-.venv/bin/python -m py.bom.pdf --bom docs/bom/bom.json --writeup docs/WRITEUP.md docs/RESEARCH.md --out docs/BOM_and_writeup.pdf
+.venv/bin/python -m py.bom.pdf --bom docs/bom/bom.json --writeup docs/WRITEUP.md docs/RESEARCH.md docs/COMPLIANCE.md --out docs/BOM_and_writeup.pdf
 ```
 
 The scorer reproduces GMR's published sample numbers (0.13% at 3 mm, 10.9% at 100 mm), so we use
@@ -68,8 +68,8 @@ it as a proxy for the judges' metric.
 | Heights | 1 × DJI M350 RTK with two gimbals (down and up), each a Zivid 2+ LR110 + pose camera; battery-swap station | Tops out of ground reach (up to ~17 m) |
 | Global reference | Surveyed coded targets on the floor, walls and roof (not sensors) | Every scan gets an absolute 1–2 mm pose, so nothing drifts across a 60 m object |
 
-Mean over 18 random test objects: **82.7% coverage within 3 mm, 95.0% within 100 mm, 1.03 mm RMS,
-39 min**. GMR's full-size 787 sample: **74.6% within 3 mm, 92.6% within 100 mm, 1.30 mm RMS, 92 min**. Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
+Mean over 18 random test objects: **81.5% coverage within 3 mm, 94.4% within 100 mm, 1.04 mm RMS,
+34 min** (no object or hangar collisions). GMR's full-size 787 sample: **72.4% within 3 mm, 91.9% within 100 mm, 1.35 mm RMS, 76 min**, no collisions. Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
 
 ## How it works
 
