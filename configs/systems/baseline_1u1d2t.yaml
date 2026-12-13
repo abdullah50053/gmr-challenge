@@ -1,5 +1,5 @@
 name: baseline_1u1d2t
-description: "Cost-reduced: 1 arm unit (MiR250 + LIFTKIT + UR10e + Zivid 2+ LR110 + pose camera + mast Mid-360), 2 stop-and-go TLS units, 1 two-head scanning drone, 8 fixed Mid-360. 17 perception sensors."
+description: "Historical comparison only (its two-head M350 exceeds the drone's payload limit; the submitted system uses one head). Cost-reduced: 1 arm unit (MiR250 + LIFTKIT + UR10e + Zivid 2+ LR110 + pose camera + mast Mid-360), 2 stop-and-go TLS units, 1 two-head scanning drone, 8 fixed Mid-360. 17 perception sensors."
 sensors:
   - { id: fx_w_s, sensor: livox_mid360, mount: { type: fixed, position: [-38.3, -18, 5.75], rpy_deg: [180, 0, 0] } }
   - { id: fx_w_n, sensor: livox_mid360, mount: { type: fixed, position: [-38.3, 18, 5.75], rpy_deg: [180, 0, 0] } }

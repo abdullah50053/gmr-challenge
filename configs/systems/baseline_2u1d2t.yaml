@@ -1,5 +1,5 @@
 name: baseline_2u1d2t
-description: "baseline_2u1d + 2 stop-and-go TLS units (MiR250 + LIFTKIT + FARO Focus Premium Max, pose from surveyed targets) for bulk surface coverage; the arm and drone units fill gaps. 20 perception sensors."
+description: "Historical comparison only (its two-head M350 exceeds the drone's payload limit; the submitted system uses one head). baseline_2u1d + 2 stop-and-go TLS units (MiR250 + LIFTKIT + FARO Focus Premium Max, pose from surveyed targets) for bulk surface coverage; the arm and drone units fill gaps. 20 perception sensors."
 sensors:
   - { id: fx_w_s, sensor: livox_mid360, mount: { type: fixed, position: [-38.3, -18, 5.75], rpy_deg: [180, 0, 0] } }
   - { id: fx_w_n, sensor: livox_mid360, mount: { type: fixed, position: [-38.3, 18, 5.75], rpy_deg: [180, 0, 0] } }

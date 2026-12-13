@@ -249,24 +249,27 @@ export function tlsUnit(): { obj: THREE.Group; setStroke: (s: number) => void } 
   return { obj, setStroke };
 }
 
-/** DJI M350 RTK with a downward and an upward gimbal, each Zivid 2+ + pose camera */
-export function droneUnit(): THREE.Group {
+/** DJI M350 RTK: Zivid 2+ + pose camera on the lower gimbal; with `twoHeads`, a second set on the
+ *  upper gimbal port (the evaluated two-head alternative) */
+export function droneUnit(twoHeads = false): THREE.Group {
   const g = new THREE.Group();
   g.add(product('m350'));
   const down = product('zivid2plus');
   down.rotation.set(0, H, 0);
   down.position.set(0.3, 0, -0.33);
-  const up = product('zivid2plus');
-  up.rotation.set(0, -H, 0);
-  up.position.set(0.25, 0, 0.22);
-  // one pose camera per head, facing back from its scanner (d1_posecam, d1_posecam_top)
   const c1 = poseCam();
   c1.position.set(0.18, 0, -0.3);
   c1.rotation.y = -0.9;
-  const c2 = poseCam();
-  c2.position.set(0.14, 0, 0.24);
-  c2.rotation.set(0, -0.9, Math.PI);
-  g.add(down, up, c1, c2);
+  g.add(down, c1);
+  if (twoHeads) {
+    const up = product('zivid2plus');
+    up.rotation.set(0, -H, 0);
+    up.position.set(0.25, 0, 0.22);
+    const c2 = poseCam();
+    c2.position.set(0.14, 0, 0.24);
+    c2.rotation.set(0, -0.9, Math.PI);
+    g.add(up, c2);
+  }
   return g;
 }
 

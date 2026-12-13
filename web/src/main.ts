@@ -158,10 +158,10 @@ function tlsWedge(pos: number[], w: { azMin: number; azMax: number; elMin: numbe
   geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
   return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: ok ? 0x5ee08a : 0xff6b6b, transparent: true, opacity: 0.6 }));
 }
-function addUnit(id: string, kind: 'ground' | 'drone' | 'tls' | 'crawler', dock: number[]) {
+function addUnit(id: string, kind: 'ground' | 'drone' | 'tls' | 'crawler', dock: number[], sensors: string[] = []) {
   let arm: ArmUnit | undefined, lift: ((s: number) => void) | undefined, point: ((R: number[]) => void) | undefined;
   let obj: THREE.Group;
-  if (kind === 'drone') obj = droneUnit();
+  if (kind === 'drone') obj = droneUnit(sensors.filter((s) => s.startsWith('zivid')).length > 1);
   else if (kind === 'tls') { const t = tlsUnit(); obj = t.obj; lift = t.setStroke; }
   else if (kind === 'crawler') { const c = crawlerUnit(); obj = c.obj; point = c.point; }
   else { arm = groundUnit(); obj = arm.obj; }
@@ -254,7 +254,7 @@ function enqueue(e: MissionEvent) {
 function apply(e: Ev) {
   switch (e.type) {
     case 'fixed': addFixed(e.t, e.R); break;
-    case 'units': for (const u of e.units) addUnit(u.id, u.kind, u.dock); renderUnits(); break;
+    case 'units': for (const u of e.units) addUnit(u.id, u.kind, u.dock, u.sensors ?? []); renderUnits(); break;
     case 'roi': {
       const s = [e.max[0] - e.min[0], e.max[1] - e.min[1], e.max[2] - e.min[2]];
       const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(s[0], s[1], s[2])), new THREE.LineBasicMaterial({ color: 0xf2a541, transparent: true, opacity: 0.5 }));

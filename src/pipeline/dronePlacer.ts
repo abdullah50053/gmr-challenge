@@ -24,6 +24,12 @@ export interface DroneGeometry {
   topMinDz: number;
 }
 
+/** DJI Matrice 400: 1,070 mm wheelbase, 25 in props: rotor-tip radius ~0.85 m */
+export function droneGeometry(platformId: string): DroneGeometry & { rotorR: number } {
+  if (platformId === 'dji_m400') return { ...M350_GEOMETRY, clearance: 0.98, rotorR: 0.85 };
+  return { ...M350_GEOMETRY, rotorR: 0.72 };
+}
+
 export const M350_GEOMETRY: DroneGeometry = {
   clearance: 0.85, // rotor-tip radius ~0.72 m + margin (the occupancy check adds one more cell)
   gimbalForward: 0.35,

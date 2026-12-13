@@ -43,10 +43,11 @@ NOTES = {
     "mir250": "Certified indoor AMR with safety scanners; carries the lift, arm and the stop-and-go laser scanners.",
     "ewellix_liftkit": "Vertical axis so one arm reaches 0.2-3.2 m without a bigger arm.",
     "ur10e": "1.3 m reach cobot with force limiting (safe near the object); widely integrated with the AMR and lift.",
-    "dji_m350": "Premium: tops of tall objects (up to ~17 m) are out of reach for ground units; IP55 enterprise drone, 2.7 kg payload for two scanner heads.",
+    "dji_m350": "Premium: tops of tall objects (up to ~17 m) are out of reach for ground units; IP55 enterprise drone, 2.7 kg payload carries one scanner head on a two-axis gimbal.",
     "zivid2plus_m60": "Looks up from the crawler at undersides 0.6-1.5 m off the floor; 570 x 460 mm view at 0.6 m with ~0.1 mm precision.",
     "clearpath_jackal": "250 mm tall UGV that drives under wings, bellies and tables, where a MiR + lift + arm cannot place a scanner looking up.",
     "flir_ptu5": "Points the crawler's scanner up to ~65 deg off vertical with 0.005 deg resolution, so one stop covers several underside patches.",
+    "gremsy_t3v3_2axis": "Stabilised pitch for the drone scanner; a fixed mount could not look sideways and up under overhangs.",
     "drone_swap_station": "Automatic battery swaps keep the drone working through long missions without an operator.",
 }
 
@@ -72,14 +73,14 @@ def build(system_file: str):
     for fid, n in FIDUCIAL_COUNTS.items():
         counts[fid] += n
     mobile_units = len(sysd["units"])
-    ground_units = sum(1 for u in sysd["units"] if "dji_m350" not in u["platforms"])
+    ground_units = sum(1 for u in sysd["units"] if not any(cat.get(p, {}).get("type") == "drone" for p in u["platforms"]))
     lines = []
     for pid, n in counts.items():
         c = cat[pid]
         pr = c["price"]
         lines.append(OrderedDict(
             category="perception sensor" if c["_kind"] == "sensors" else ("fiducial" if c["_kind"] == "fiducials" else c.get("type", "platform")),
-            item=f'{c["make"]} {c["model"]}', id=pid, qty=n, unit_usd=pr["usd"], ext_usd=pr["usd"] * n,
+            item=c["model"] if c["model"].startswith(c["make"]) else f'{c["make"]} {c["model"]}', id=pid, qty=n, unit_usd=pr["usd"], ext_usd=pr["usd"] * n,
             low=pr.get("low"), high=pr.get("high"), basis=pr["basis"], source=pr["source"],
             datasheet=c.get("datasheet_url", ""), verified=c.get("verified", False), notes=NOTES.get(pid, ""), config=c["_file"]))
     for e in EXTRAS:

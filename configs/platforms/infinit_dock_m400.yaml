@@ -1,0 +1,12 @@
+id: infinit_dock_m400
+make: Infinit Drones
+model: Dock M400 (automatic battery-swap version)
+type: mount
+datasheet_url: https://dronedj.com/2026/08/31/infinit-drones-dji-m400-dock/
+verified: false
+spec_notes: "NOT USED in the final system (evaluated alternative: configs/systems/alt_m400_twohead.yaml). Autonomous dock built for the DJI Matrice 400; the swap version replaces the TB100 battery automatically in about 2 minutes and charges the spares. Keeps the drone fully autonomous. Placed against a wall."
+mass_kg: 150
+payload_kg: 0
+power: { type: wired, supply: "230 V AC", watts: 1500 }
+price: { usd: 60000, low: 40000, high: 90000, basis: quote_required, source: "no public price; estimate from drone-in-a-box station prices (market estimate, Dec 2026)" }
+model_asset: "procedural: web/src/main.ts station deck (no public model)"

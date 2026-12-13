@@ -1,0 +1,13 @@
+id: gremsy_t3v3_2axis
+make: Gremsy
+model: Two-Axis T3V3 gimbal (on a third-party M350 mounting bracket)
+type: mount
+datasheet_url: https://gremsy.com/products/gremsy-two-axis-t3v3
+verified: true
+spec_notes: "Two-axis stabilised gimbal (pitch + roll; the drone yaws), 745 g, payload up to 1.7 kg (Gremsy). Carries the Zivid 2+ LR110 (1.0 kg) and its Blackfly S pose camera. Mounted to the M350 through a third-party bracket with a Gremsy quick-release, as done for heavier lidar payloads on the M300/M350, because DJI's own gimbal damper is limited to 960 g."
+mass_kg: 0.745
+payload_kg: 1.7
+max_speed_mps: 0
+power: { type: wired, supply: "drone E-Port", watts: 15, avg_watts: 8 }
+price: { usd: 2289, basis: list, source: "Gremsy online store, SKU 20G012 (Dec 2026)" }
+model_asset: "procedural: drawn as part of web/src/models.ts droneUnit()"

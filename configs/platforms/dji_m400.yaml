@@ -1,0 +1,15 @@
+id: dji_m400
+make: DJI
+model: Matrice 400 (TB100 batteries, third-party payloads via E-Port V2 / Payload SDK)
+type: drone
+datasheet_url: https://enterprise.dji.com/matrice-400/specs
+verified: true
+spec_notes: "NOT USED in the final system (evaluated alternative: configs/systems/alt_m400_twohead.yaml). Max payload 6 kg (screw-lock mount; 3 kg on the quick-release port), 9.74 kg with batteries, 980 x 760 x 480 mm unfolded, ~1,070 mm wheelbase with 25 in propellers (rotor-tip radius ~0.85 m), hover 53 min / flight 59 min with an H30T (~0.9 kg). Our payload is ~4.5 kg: two Zivid 2+ LR110 (1.0 kg each) on two Gremsy two-axis T3V3 gimbals (0.745 kg each), down and up, each with a Blackfly S pose camera (~0.15 kg with lens), plus an onboard computer and wiring (~0.5 kg). Hover power scales roughly with mass^1.5, so (14.2 / 10.7 kg)^1.5 = 1.54 gives ~34 min of hover; we plan 25 min per battery to keep a landing reserve. Indoors there is no GNSS: navigation uses its built-in vision/ToF sensing plus our fiducial PnP, which is part of the product's obstacle sensing and not a separate perception sensor."
+mass_kg: 9.74
+payload_kg: 6.0
+max_speed_mps: 2.5
+max_accel_mps2: 1.5
+footprint_m: { length: 1.7, width: 1.7, height: 0.48 }
+power: { type: battery, watts: 1100, runtime_min: 25, charge_min: 45, swap_min: 2 }
+price: { usd: 10400, low: 10400, high: 12000, basis: list, source: "Dronefly / Adorama listings, aircraft only (Dec 2026)" }
+model_asset: models/m350.glb  # placeholder until the M400 model is converted

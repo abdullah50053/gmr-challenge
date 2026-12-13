@@ -19,7 +19,7 @@ import { TruthScene, LABEL_OBJECT } from '../truth/scene.js';
 import { measure } from '../truth/measure.js';
 import { observeTargets, observeTlsTargets } from '../truth/fiducialObs.js';
 import { checkUnit, checkDrone, type CollisionEvent } from '../truth/collision.js';
-import { Fleet, bodyParts } from '../truth/fleet.js';
+import { Fleet, setDroneRotorRadius } from '../truth/fleet.js';
 import { generateRays, rangeSigma } from '../common/sensors.js';
 import { poseFromXYZRPY, perturb, perturbAbout, compose, invert, lookAlong, transformPoint, type Pose } from '../common/pose.js';
 import { Rng } from '../common/rng.js';
@@ -37,7 +37,7 @@ import { solvePnP } from '../pipeline/pnp.js';
 import { floorCorrection } from '../pipeline/floorPlane.js';
 import { scanToPoints } from '../common/scan.js';
 import { MIR_UR10E_UNIT, shoulderZRange, armMoveTime } from '../hw/unitModel.js';
-import { DronePlacer, M350_GEOMETRY } from '../pipeline/dronePlacer.js';
+import { DronePlacer, droneGeometry } from '../pipeline/dronePlacer.js';
 import { TlsPlanner, type TlsSetup } from '../pipeline/tlsPlanner.js';
 import { registerTargets } from '../pipeline/targetReg.js';
 import { CrawlerPlacer, JACKAL_PTU_GEOMETRY } from '../pipeline/crawlerPlacer.js';
@@ -173,20 +173,6 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
 
   // ---------- shared measurement -> pipeline path ----------
   let roiGate: { min: number[]; max: number[] } | null = null;
-  /** Other robots in view: the truth scene casts sensor rays against their bodies, and the fleet
-   *  manager masks returns that fall on them, using their commanded positions (inflated 0.1 m). */
-  let robotMask: { x: number; y: number; r2: number; z0: number; z1: number }[] = [];
-  function onRobot(x: number, y: number, z: number): boolean {
-    for (const m of robotMask) if (z > m.z0 && z < m.z1 && (x - m.x) ** 2 + (y - m.y) ** 2 < m.r2) return true;
-    return false;
-  }
-  function robotsAround(u: { id: string }, t: number) {
-    const cyl: { x: number; y: number; z0: number; z1: number; r: number }[] = [];
-    for (const o of fleet.occupants(u.id, t)) for (const c of bodyParts(o.kind)) cyl.push({ x: o.p[0], y: o.p[1], z0: (o.p[2] ?? 0) + c.z0, z1: (o.p[2] ?? 0) + c.z1, r: c.r });
-    truth.setRobots(cyl);
-    robotMask = cyl.map((c) => ({ x: c.x, y: c.y, r2: (c.r + 0.1) ** 2, z0: c.z0 - 0.1, z1: c.z1 + 0.1 }));
-  }
-
   function ingest(scan: Scan, spec: SensorSpec, estPose: Pose, poseSigmaT: number, poseSigmaR: number, opts: { precise: boolean; occStride: number; t: number; noFloorFix?: boolean; previewEvery?: number }) {
     let floorInfo: any = null;
     if (opts.precise && !opts.noFloorFix) {
@@ -224,10 +210,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         continue;
       }
       const px = o[0] + wx * r, py = o[1] + wy * r, pz = o[2] + wz * r;
-      // returns on our own robots still count as obstacles in the navigation map (conservative),
-      // but never enter the point cloud or the coverage map
       if (i % opts.occStride === 0) occ.integrateRay(o[0], o[1], o[2], px, py, pz, true);
-      if (onRobot(px, py, pz)) continue;
       const s = Math.hypot(rangeSigma(spec, r), poseSigmaT + poseSigmaR * r);
       if (opts.precise) {
         // tight floor removal after floor-plane registration; elsewhere the plain hangar crop
@@ -293,6 +276,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     emit({ type: 'fixed', id: inst.id, product: spec.id, t: [...truePose.t], R: [...truePose.R] });
   }
 
+  // the drone airframe sets its geometry (rotor span) and battery: DJI M350 RTK or M400
+  const dronePlat = sys.units.flatMap((u) => u.platforms).find((p) => cat.platforms.get(p)?.type === 'drone') ?? 'dji_m350';
+  const DG = droneGeometry(dronePlat);
+  setDroneRotorRadius(DG.rotorR);
   // ---------------- units ----------------
   const units: UnitState[] = sys.units.map((u, ui) => {
     const mine = sys.sensors.filter((s) => s.mount.type === 'platform' && s.mount.unit === u.id);
@@ -400,7 +387,6 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const truePose = poseFromXYZRPY(tb[0], tb[1], mastZ, Math.PI, 0, tb[2]); // mounted inverted: looks down/around
     const estPose = poseFromXYZRPY(eb[0], eb[1], mastZ, Math.PI, 0, eb[2]);
     const rays = generateRays(u.lidar.spec, { dwell_s: dwell }, rng.fork(11));
-    robotsAround(u, u.clock);
     const { scan } = measure(truth, u.lidar.spec, u.lidar.inst, truePose, rays, u.clock, rng.fork(12));
     ingest(scan, u.lidar.spec, estPose, 0.015, 0.2 * D2R, { precise: false, occStride: 2, t: u.clock });
   }
@@ -492,8 +478,8 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   // frontier search box: the detected object, not the (height-uncapped) gate
   const roiBox = rois[0] ? { min: rois[0].min.map((v) => v - 1), max: rois[0].max.map((v) => v + 1) } : null;
   if (roiBox) planner.roi = roiBox;
-  const dronePlacer = new DronePlacer(occ, M350_GEOMETRY, !!droneUnit?.top);
-  if (rois[0]) dronePlacer.cruiseZ = Math.min(M350_GEOMETRY.maxBodyZ, rois[0].max[2] + 2.5);
+  const dronePlacer = new DronePlacer(occ, DG, !!droneUnit?.top);
+  if (rois[0]) dronePlacer.cruiseZ = Math.min(DG.maxBodyZ, rois[0].max[2] + 2.5);
   const dronePlanner = droneUnit ? new ViewPlanner(occ, surf, nav, g, optics(droneUnit.zivid.spec, 0.7), { ...baseCfg, maxSensorZ: 17.5, minSensorZ: 0.8, headClearance: 0.3 }, poseInfo(droneUnit), dronePlacer) : null;
   // underbody crawler: its own low navigation grid, views at the PTU height looking up
   const crawlerUnit = units.find((u) => u.kind === 'crawler');
@@ -842,7 +828,6 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const chunks = Math.max(1, Math.ceil(estRays / 12e6));
     let rayCount = 0, sweepS = 0, added = 0;
     const ang = spec.noise.angular_sigma_deg * D2R;
-    robotsAround(u, u.clock);
     for (let c = 0; c < chunks; c++) {
       const a0 = w.azMin + ((w.azMax - w.azMin) * c) / chunks, a1 = w.azMin + ((w.azMax - w.azMin) * (c + 1)) / chunks;
       const rays = generateRays(spec, { step_deg: st.step, az_min_deg: a0, az_max_deg: a1, el_min_deg: w.elMin, el_max_deg: w.elMax }, rng.fork(500 + stats.captures * 16 + c));
@@ -887,7 +872,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   function clearOfFleet(u: UnitState, goal: number[], stay = 120): boolean {
     const from = u.kind === 'drone' ? u.body : [u.estBase[0], u.estBase[1], 0];
     const to = u.kind === 'drone' ? goal : [goal[0], goal[1], 0];
-    const speed = u.kind === 'drone' ? M350_GEOMETRY.speed : u.kind === 'crawler' ? CG.speed : g.speed;
+    const speed = u.kind === 'drone' ? DG.speed : u.kind === 'crawler' ? CG.speed : g.speed;
     const L = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
     const t1 = u.clock + (1.3 * L) / speed;
     const other = fleet.conflictWith(u.id, u.kind, u.clock, t1, L > 0.05 ? [from, to] : [to], t1 + stay);
@@ -948,8 +933,8 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   /** Drone: battery check, fly a clear route, hover, capture. */
   function executeDroneView(u: UnitState, v: PlannedView): boolean {
     const pad: [number, number, number] = [u.dock[0], u.dock[1], u.dock[2] + 1.5];
-    const batt = (cat.platforms.get('dji_m350')?.power as any)?.runtime_min * 60 || 1680;
-    const swapS = ((cat.platforms.get('dji_m350')?.power as any)?.swap_min ?? 3) * 60;
+    const batt = (cat.platforms.get(dronePlat)?.power as any)?.runtime_min * 60 || 1680;
+    const swapS = ((cat.platforms.get(dronePlat)?.power as any)?.swap_min ?? 3) * 60;
     let route = dronePlacer.route(u.body, v.base);
     if (!route) {
       if (ENV.DEBUG_NAV) say(`  ${u.id}: no route ${u.body.map((x) => x.toFixed(1))} -> ${v.base.map((x) => x.toFixed(1))}`);
@@ -984,7 +969,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const hoverErr: [number, number, number] = [rng.gauss(0.05), rng.gauss(0.05), rng.gauss(0.03)];
     const trueSensor = perturbAbout(v.sensorPose, [rng.gauss(0.3 * D2R), rng.gauss(0.3 * D2R), rng.gauss(0.3 * D2R)], hoverErr);
     const bodyTrue: [number, number, number] = [v.base[0] + hoverErr[0], v.base[1] + hoverErr[1], v.base[2] + hoverErr[2]];
-    const ev = checkDrone(u.id, bodyTrue, [trueSensor.t[0], trueSensor.t[1], trueSensor.t[2]], 0.72, u.clock, truthTargets);
+    const ev = checkDrone(u.id, bodyTrue, [trueSensor.t[0], trueSensor.t[1], trueSensor.t[2]], DG.rotorR, u.clock, truthTargets);
     if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: "collision", ev: e }); }
     u.traj.push({ t: u.clock, body: bodyTrue, est: u.body, route });
     // residual motion between the (hardware-synchronised) pose-camera exposure and the Zivid
@@ -1058,10 +1043,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       const n = Math.max(1, Math.ceil(L / 0.4));
       for (let s = 0; s <= n; s++) {
         const p: [number, number, number] = [a[0] + ((b[0] - a[0]) * s) / n, a[1] + ((b[1] - a[1]) * s) / n, a[2] + ((b[2] - a[2]) * s) / n];
-        const ev = checkDrone(u.id, p, null, 0.72, t + (s / n) * (L / M350_GEOMETRY.speed), truthTargets);
+        const ev = checkDrone(u.id, p, null, DG.rotorR, t + (s / n) * (L / DG.speed), truthTargets);
         if (ev.length) { collisions.push(...ev); for (const e of ev) emit({ type: "collision", ev: e }); }
       }
-      t += L / M350_GEOMETRY.speed;
+      t += L / DG.speed;
     }
   }
 
@@ -1070,7 +1055,6 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const sp = v.sensorPose.t;
     // capture: Zivid + pose camera at the same instant
     const rays = generateRays(hd.zivid.spec, { decimate: opt.zividDecimate }, rng.fork(200 + stats.captures));
-    robotsAround(u, u.clock);
     const { scan, truthLabels } = measure(truth, hd.zivid.spec, hd.zivid.inst, trueSensor, rays, u.clock, rng.fork(300 + stats.captures));
     let est = odomSensor, sT = 0.02, sR = 0.2 * D2R, pnpOk = false, pnpInfo: any = null;
     if (hd.poseCam && cam) {

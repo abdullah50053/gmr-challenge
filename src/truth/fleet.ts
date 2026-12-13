@@ -15,7 +15,6 @@ export type FleetKind = 'ground' | 'drone' | 'tls' | 'crawler';
 
 interface Seg {
   unit: string;
-  kind: FleetKind;
   t0: number;
   t1: number;
   pts: number[][];
@@ -27,23 +26,18 @@ interface Seg {
 
 /** footprint radius and height band (relative to the base / drone body); also used by the fleet
  *  manager's deconfliction, which applies it to the estimated positions of its own robots */
+let droneR = 0.75;
+/** drone keep-out radius: rotor-tip radius + ~3 cm (M350 0.75 m, M400 0.88 m) */
+export function setDroneRotorRadius(rotorR: number) {
+  droneR = rotorR + 0.03;
+}
+
 export function shape(kind: FleetKind, parked: boolean) {
   switch (kind) {
     case 'ground': return parked ? { r: 1.3, zlo: 0, zhi: 3.4 } : { r: 0.5, zlo: 0, zhi: 1.6 }; // MiR250 + LIFTKIT; UR10e reach 1.3 m when working
     case 'tls': return { r: 0.5, zlo: 0, zhi: 2.6 }; // MiR250 + LIFTKIT + FARO Focus
     case 'crawler': return { r: 0.34, zlo: 0, zhi: 0.6 }; // Jackal 508 x 430 mm + PTU + scanner
-    case 'drone': return { r: 0.75, zlo: -0.7, zhi: 0.35 }; // M350 rotor span 895 mm diag + gimbals below
-  }
-}
-
-/** what a robot's body blocks of other sensors' view (smaller than its keep-out cylinder): vertical
- *  cylinders relative to its base (ground units) or body centre (drone). The arm itself is left out. */
-export function bodyParts(kind: FleetKind): { r: number; z0: number; z1: number }[] {
-  switch (kind) {
-    case 'ground': return [{ r: 0.42, z0: 0, z1: 0.35 }, { r: 0.12, z0: 0.35, z1: 1.7 }]; // MiR250 + LIFTKIT column
-    case 'tls': return [{ r: 0.42, z0: 0, z1: 0.35 }, { r: 0.12, z0: 0.35, z1: 2.0 }, { r: 0.13, z0: 2.0, z1: 2.3 }]; // + FARO Focus
-    case 'crawler': return [{ r: 0.28, z0: 0, z1: 0.25 }, { r: 0.1, z0: 0.25, z1: 0.48 }]; // Jackal + PTU-5 + Zivid
-    case 'drone': return [{ r: 0.3, z0: -0.35, z1: 0.15 }, { r: 0.62, z0: 0.1, z1: 0.16 }]; // M350 body + gimbals, rotor plane
+    case 'drone': return { r: droneR, zlo: -0.7, zhi: 0.35 }; // rotor span + gimbals below
   }
 }
 
@@ -126,24 +120,11 @@ export class Fleet {
     return null;
   }
 
-  /** where every other unit is at time t (on its recorded track, else where it is parked now) */
-  occupants(except: string, t: number): { unit: string; kind: FleetKind; p: number[]; parked: boolean }[] {
-    const out: { unit: string; kind: FleetKind; p: number[]; parked: boolean }[] = [];
-    for (const [unit, pk] of this.park) {
-      if (unit === except) continue;
-      let s: Seg | undefined;
-      for (const o of this.segs) if (o.unit === unit && o.t0 <= t && o.t1 >= t) s = o;
-      if (s) out.push({ unit, kind: s.kind, p: this.at(s, t), parked: s.pts.length === 1 });
-      else out.push({ unit, kind: pk.kind, p: pk.p, parked: true });
-    }
-    return out;
-  }
-
   private seg(unit: string, kind: FleetKind, t0: number, t1: number, pts: number[][], parked: boolean): Seg {
     const s = shape(kind, parked);
     const cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], (pts[i][2] ?? 0) - (pts[i - 1][2] ?? 0)));
-    return { unit, kind, t0, t1, pts, cum, ...s };
+    return { unit, t0, t1, pts, cum, ...s };
   }
 
   private at(s: Seg, t: number): number[] {

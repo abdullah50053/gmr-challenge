@@ -4,7 +4,7 @@ model: Matrice 350 RTK (with TB65 batteries, payload via E-Port / Payload SDK)
 type: drone
 datasheet_url: https://enterprise.dji.com/matrice-350-rtk/specs
 verified: true
-spec_notes: "Max takeoff weight 9.2 kg, max payload 2.7 kg, diagonal wheelbase 895 mm (rotor span ~1.3 m), max speed 23 m/s (operated at <=2.5 m/s indoors, 0.8 m/s near the object), hover accuracy with vision positioning +/-0.1 m. Flight time 55 min without payload; ~25 min modelled with the ~2.5 kg dual-scanner payload (lower gimbal + upper gimbal port, each a Zivid 2+ with its pose camera, plus an onboard computer). Indoors there is no GNSS: navigation uses its built-in vision/ToF sensing plus our fiducial PnP, which is part of the product's obstacle sensing and does not count as a separate perception sensor."
+spec_notes: "Max takeoff weight 9.2 kg, max payload 2.7 kg, diagonal wheelbase 895 mm (rotor span ~1.3 m), max speed 23 m/s (operated at <=2.5 m/s indoors, 0.8 m/s near the object), hover accuracy with vision positioning +/-0.1 m. Flight time 55 min without payload; ~25 min modelled with our ~2.3 kg payload: one Zivid 2+ LR110 (1.0 kg) and its Blackfly S pose camera (~0.15 kg with lens) on a Gremsy two-axis T3V3 gimbal (0.745 kg, third-party bracket), plus an onboard computer and wiring (~0.4 kg). A second scanner head would exceed the 2.7 kg limit (and DJI's 960 g per gimbal damper), so the drone carries one; the two-head M400 alternative gave the same coverage (configs/systems/alt_m400_twohead.yaml). Indoors there is no GNSS: navigation uses its built-in vision/ToF sensing plus our fiducial PnP, which is part of the product's obstacle sensing and does not count as a separate perception sensor."
 mass_kg: 6.47
 payload_kg: 2.7
 max_speed_mps: 2.5
