@@ -1,0 +1,30 @@
+name: opt_g_mast
+description: "Experiment G: submitted system with the crawler's PTU-5 + Zivid 2+ M60 on an igus drylin SAW-1040 vertical axis at the front of the Jackal (head 0.15-0.45 m). 18 perception sensors."
+sensors:
+  - { id: fx_w_s, sensor: livox_mid360, mount: { type: fixed, position: [-38.3, -18, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_w_n, sensor: livox_mid360, mount: { type: fixed, position: [-38.3, 18, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_e_s, sensor: livox_mid360, mount: { type: fixed, position: [38.3, -18, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_e_n, sensor: livox_mid360, mount: { type: fixed, position: [38.3, 18, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_s, sensor: livox_mid360, mount: { type: fixed, position: [0, -34.3, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_n, sensor: livox_mid360, mount: { type: fixed, position: [0, 34.3, 5.75], rpy_deg: [180, 0, 0] } }
+  - { id: fx_rw_s, sensor: livox_mid360, mount: { type: fixed, position: [0, -34.8, 19.2], rpy_deg: [180, 0, 0] } }
+  - { id: fx_rw_n, sensor: livox_mid360, mount: { type: fixed, position: [0, 34.8, 19.2], rpy_deg: [180, 0, 0] } }
+  - { id: u1_zivid, sensor: zivid2plus_lr110, mount: { type: platform, unit: u1, link: tool0 } }
+  - { id: u1_posecam, sensor: flir_bfs_pose_cam, mount: { type: platform, unit: u1, link: tool0_back } }
+  - { id: u1_lidar, sensor: livox_mid360, mount: { type: platform, unit: u1, link: mast_top } }
+  - { id: d1_zivid, sensor: zivid2plus_lr110, mount: { type: platform, unit: d1, link: gimbal } }
+  - { id: d1_posecam, sensor: flir_bfs_pose_cam, mount: { type: platform, unit: d1, link: gimbal_back } }
+  - { id: c1_zivid, sensor: zivid2plus_m60, mount: { type: platform, unit: c1, link: ptu } }
+  - { id: c1_posecam, sensor: flir_bfs_pose_cam, mount: { type: platform, unit: c1, link: body_front } }
+  - { id: c1_posecam_side, sensor: flir_bfs_pose_cam, mount: { type: platform, unit: c1, link: body_left } }
+  - { id: t1_tls, sensor: faro_focus_premium_max, mount: { type: platform, unit: t1, link: lift_top } }
+  - { id: t2_tls, sensor: faro_focus_premium_max, mount: { type: platform, unit: t2, link: lift_top } }
+units:
+  - { id: u1, platforms: [mir250, ewellix_liftkit, ur10e], dock: [-38.8, 0, 0] }
+  - { id: t1, platforms: [mir250, ewellix_liftkit], dock: [-15, 34.6, 0] }
+  - { id: t2, platforms: [mir250, ewellix_liftkit], dock: [15, -34.6, 0] }
+  - { id: c1, platforms: [clearpath_jackal, igus_saw1040_mast, flir_ptu5], dock: [25, 34.6, 0] }
+  - { id: d1, platforms: [dji_m350, gremsy_t3v3_2axis, drone_swap_station], dock: [-10, -34.6, 0] }
+fiducials:
+  - { fiducial: floor_target, positions: [] }
+  - { fiducial: wall_target, positions: [] }

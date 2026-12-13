@@ -14,6 +14,8 @@ export class OccupancyGrid {
   readonly nz: number;
   readonly hits: Uint8Array;
   readonly miss: Uint8Array;
+  /** passes that only clipped the cell off-centre (below CORE_TOP_Z): free evidence only while the cell has no hit */
+  readonly graze: Uint8Array;
 
   constructor(res = 0.15) {
     this.res = res;
@@ -22,6 +24,7 @@ export class OccupancyGrid {
     this.nz = Math.ceil((I.zmax - I.zmin) / res);
     this.hits = new Uint8Array(this.nx * this.ny * this.nz);
     this.miss = new Uint8Array(this.nx * this.ny * this.nz);
+    this.graze = new Uint8Array(this.nx * this.ny * this.nz);
   }
 
   ix(x: number) { return Math.floor((x - I.xmin) / this.res); }
@@ -31,6 +34,14 @@ export class OccupancyGrid {
   idx(i: number, j: number, k: number) { return (k * this.ny + j) * this.nx + i; }
   center(i: number, j: number, k: number): [number, number, number] {
     return [I.xmin + (i + 0.5) * this.res, I.ymin + (j + 0.5) * this.res, I.zmin + (k + 0.5) * this.res];
+  }
+
+  /** Airspace state for the drone: a cell that never returned a hit is free if any ray passed through it, even
+   *  off-centre (open air far from structure, e.g. the climb out of a dock). Ground robots, arms and the crawler
+   *  use stateIdx, which counts near-centre passes only, so an unseen underside or thin leg is never cleared. */
+  stateAirIdx(c: number): number {
+    if (this.hits[c] === 0 && this.graze[c] > 0) return FREE;
+    return this.stateIdx(c);
   }
 
   stateIdx(c: number): number {
@@ -52,6 +63,11 @@ export class OccupancyGrid {
    * Integrate one ray: cells from the origin up to (not including) the end cell are free;
    * the end cell is a hit if `hit` is true. 3D DDA (Amanatides-Woo).
    */
+  /** core radius as a fraction of the cell size, and the height (m) below which it applies */
+  static CORE = Number((globalThis as any).process?.env?.OCC_CORE ?? 0.6);
+  static CORE_TOP_Z = 2.1;
+  private get coreTopK() { return Math.ceil((OccupancyGrid.CORE_TOP_Z - I.zmin) / this.res); }
+
   integrateRay(ox: number, oy: number, oz: number, ex: number, ey: number, ez: number, hit: boolean) {
     const r = this.res;
     let i = this.ix(ox), j = this.iy(oy), k = this.iz(oz);
@@ -61,11 +77,22 @@ export class OccupancyGrid {
     const bx = I.xmin + (i + (sx > 0 ? 1 : 0)) * r, by = I.ymin + (j + (sy > 0 ? 1 : 0)) * r, bz = I.zmin + (k + (sz > 0 ? 1 : 0)) * r;
     let tx = dx !== 0 ? (bx - ox) / dx : Infinity, ty = dy !== 0 ? (by - oy) / dy : Infinity, tz = dz !== 0 ? (bz - oz) / dz : Infinity;
     const ddx = dx !== 0 ? (r / Math.abs(dx)) : Infinity, ddy = dy !== 0 ? (r / Math.abs(dy)) : Infinity, ddz = dz !== 0 ? (r / Math.abs(dz)) : Infinity;
+    // Up to robot height a ray clears a cell only if it passes near the cell's centre (CORE): a ray that just
+    // clips a corner says nothing about a thin leg, rail or overhang edge occupying the rest of the cell, and
+    // counting it would mark that obstacle's cell free (the robots drive by these cells).
+    const L2 = dx * dx + dy * dy + dz * dz;
+    const core2 = (OccupancyGrid.CORE * r) ** 2;
     for (let steps = 0; steps < 4000; steps++) {
       if (i === ei && j === ej && k === ek) break;
       if (this.inside(i, j, k)) {
         const c = this.idx(i, j, k);
-        if (this.miss[c] < 255) this.miss[c]++;
+        let pass = true;
+        if (k < this.coreTopK && L2 > 0) {
+          const vx = I.xmin + (i + 0.5) * r - ox, vy = I.ymin + (j + 0.5) * r - oy, vz = I.zmin + (k + 0.5) * r - oz;
+          const vd = vx * dx + vy * dy + vz * dz;
+          pass = vx * vx + vy * vy + vz * vz - (vd * vd) / L2 < core2;
+        }
+        if (pass) { if (this.miss[c] < 255) this.miss[c]++; } else if (this.graze[c] < 255) this.graze[c]++;
       }
       if (tx < ty && tx < tz) { i += sx; tx += ddx; }
       else if (ty < tz) { j += sy; ty += ddy; }
@@ -102,8 +129,9 @@ export class OccupancyGrid {
           const [cx, cy, cz] = this.center(i, j, k);
           if ((cx - x) ** 2 + (cy - y) ** 2 + (cz - z) ** 2 > (radius + this.res) ** 2) continue;
           if (cz < 0) continue;
-          if (this.state(i, j, k) !== FREE) return false;
-          if (this.hits[this.idx(i, j, k)] > 0) return false;
+          if (!this.inside(i, j, k)) return false;
+          const c = this.idx(i, j, k);
+          if (this.stateAirIdx(c) !== FREE || this.hits[c] > 0) return false;
         }
     return true;
   }

@@ -1,0 +1,14 @@
+id: igus_saw1040_mast
+make: igus
+model: drylin SAW-1040 lead-screw linear axis, 300 mm stroke, NEMA 23 stepper (vertical scanner mast)
+type: rail
+datasheet_url: https://www.igus.com/product/20920
+verified: true
+spec_notes: "Vertical mast on the Jackal's front bumper, 0.32 m ahead of the body centre: the carriage carries the FLIR PTU-5 + Zivid 2+ M60 (about 3.1 kg with bracket). Scanner optical centre from 0.15 m (low, ahead of the bumper, to look up into 15-50 cm undersides from beside the object) to 0.45 m (the old deck-mounted height); stowed at the top while driving. drylin SLW/SAW-1040: 2,800 N static load rating, 100 mm carriage; self-locking lead screw holds the head with the motor unpowered. We model 0.08 m/s (dryspin high-helix lead at a conservative stepper speed). Mass about 2.6 kg with motor and bracket (estimate from the 500 mm SLW-1040 profile shortened to 300 mm stroke + NEMA 23)."
+mass_kg: 2.6
+payload_kg: 8
+max_speed_mps: 0.08
+stroke_m: 0.3
+power: { type: wired, supply: "Jackal 24 V user power", watts: 30, avg_watts: 8 }
+price: { usd: 1100, basis: estimate, source: "RS Components SLW-1040-500 GBP 315 ex VAT (Dec 2026) + NEMA 23 stepper with driver and bracket (market estimate, Dec 2026); igus configurator quote for the SAW-1040 with motor" }
+model_asset: "procedural: aluminium profile and carriage from datasheet dimensions (web/src/models.ts)"

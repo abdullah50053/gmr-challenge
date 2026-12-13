@@ -104,6 +104,8 @@ export const PlatformSpec = z.object({
   /** arms: joint limits (deg) and max joint speeds (deg/s) */
   joints: z.array(z.object({ name: z.string(), min_deg: z.number(), max_deg: z.number(), max_speed_dps: z.number() })).optional(),
   reach_m: z.number().positive().optional(),
+  /** rails / linear axes: travel (m) */
+  stroke_m: z.number().positive().optional(),
   footprint_m: z.object({ length: z.number(), width: z.number(), height: z.number() }).optional(),
   power: Power,
   price: Price,

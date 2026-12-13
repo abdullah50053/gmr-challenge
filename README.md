@@ -1,6 +1,6 @@
 # Autonomous hangar scanning system (GMR Hangar Scan Challenge)
 
-An autonomous, simulated scanning system built only from real commercial hardware (20 perception
+An autonomous, simulated scanning system built only from real commercial hardware (18 perception
 sensors). It finds an unknown object anywhere in the 80 × 72 m hangar, scans it and writes one
 stitched binary PLY in the hangar (world) frame. The object's STL is used only by the simulator's
 truth side (ray casting and collision checks); the pipeline never sees it.
@@ -24,7 +24,7 @@ frame) plus `scan.run.json` (poses, paths, collisions, timing). No API keys or n
 
 The submitted system (`configs/systems/baseline_1u1d2t1c.yaml`) is the default, so `--system` can be
 left out. Useful flags: `--max-sim <s>` (sim-time cap, default 10800), `--max-wall <s>` (compute cap,
-default 7200; a full-size 787 takes about 55 min on an Apple M5 Pro), `--seed <n>`, `--hangar <stl>`.
+default 7200; a full-size 787 takes about two hours on an Apple M5 Pro), `--seed <n>`, `--hangar <stl>`.
 
 ### Web app
 
@@ -58,7 +58,7 @@ python3 -m venv .venv && .venv/bin/pip install -r py/requirements.txt
 The scorer reproduces GMR's published sample numbers (0.13% at 3 mm, 10.9% at 100 mm), so we use
 it as a proxy for the judges' metric.
 
-## The system (baseline_1u1d2t1c, 20 perception sensors, $644,634)
+## The system (baseline_1u1d2t1c, 18 perception sensors, $630,614)
 
 | Tier | Hardware | Job |
 |---|---|---|
@@ -66,11 +66,11 @@ it as a proxy for the judges' metric.
 | Bulk surface | 2 × FARO Focus Premium Max on MiR250 + Ewellix LIFTKIT | Stop-and-go laser scans: tens of m² per stop at ~3 mm spacing; pose from surveyed targets |
 | Detail and gaps | 1 × MiR250 + LIFTKIT + UR10e with a Zivid 2+ LR110 and a back-facing pose camera (+ mast Mid-360) | Sub-millimetre scans of pockets, edges and what the laser scanner cannot see |
 | Undersides | 1 × Clearpath Jackal + FLIR PTU-5 with a Zivid 2+ M60 looking up and two body pose cameras (forward, left) | Drives under wings, bellies and tables (≥ 0.6 m clearance) and scans them from below; pose from the wall target panels |
-| Heights | 1 × DJI M350 RTK with two gimbals (down and up), each a Zivid 2+ LR110 + pose camera; battery-swap station | Tops out of ground reach (up to ~17 m) |
+| Heights | 1 × DJI M350 RTK with a Zivid 2+ LR110 + pose camera on a Gremsy two-axis gimbal; battery-swap station | Tops out of ground reach (up to ~17 m) |
 | Global reference | Surveyed coded targets on the floor, walls and roof (not sensors) | Every scan gets an absolute 1–2 mm pose, so nothing drifts across a 60 m object |
 
-Mean over 18 random test objects: **81.5% coverage within 3 mm, 94.4% within 100 mm, 1.04 mm RMS,
-34 min** (no object or hangar collisions). GMR's full-size 787 sample: **72.4% within 3 mm, 91.9% within 100 mm, 1.35 mm RMS, 76 min**, no collisions. Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
+Mean over 18 random test objects: **81.4% coverage within 3 mm, 95.5% within 100 mm, 1.25 mm RMS,
+32 min** (no object or hangar collisions). GMR's full-size 787 sample: **79.8% within 3 mm, 93.4% within 100 mm, 1.66 mm RMS, 111 min**, no collisions. Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
 
 ## How it works
 

@@ -127,7 +127,7 @@ interface UnitViz {
   captures: number;
   arm?: ArmUnit;
   lift?: (s: number) => void;
-  point?: (R: number[]) => void;
+  point?: (R: number[], z?: number, reach?: number) => void;
   planned?: THREE.Line;
 }
 const units = new Map<string, UnitViz>();
@@ -158,12 +158,12 @@ function tlsWedge(pos: number[], w: { azMin: number; azMax: number; elMin: numbe
   geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
   return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: ok ? 0x5ee08a : 0xff6b6b, transparent: true, opacity: 0.6 }));
 }
-function addUnit(id: string, kind: 'ground' | 'drone' | 'tls' | 'crawler', dock: number[], sensors: string[] = []) {
-  let arm: ArmUnit | undefined, lift: ((s: number) => void) | undefined, point: ((R: number[]) => void) | undefined;
+function addUnit(id: string, kind: 'ground' | 'drone' | 'tls' | 'crawler', dock: number[], sensors: string[] = [], upOnly = false, mast = false, ext = false) {
+  let arm: ArmUnit | undefined, lift: ((s: number) => void) | undefined, point: ((R: number[], z?: number, reach?: number) => void) | undefined;
   let obj: THREE.Group;
-  if (kind === 'drone') obj = droneUnit(sensors.filter((s) => s.startsWith('zivid')).length > 1);
+  if (kind === 'drone') { const d = droneUnit(upOnly ? 'up' : sensors.filter((s) => s.startsWith('zivid')).length > 1 ? 'both' : 'down'); obj = d.obj; point = d.point; }
   else if (kind === 'tls') { const t = tlsUnit(); obj = t.obj; lift = t.setStroke; }
-  else if (kind === 'crawler') { const c = crawlerUnit(); obj = c.obj; point = c.point; }
+  else if (kind === 'crawler') { const c = crawlerUnit(mast, ext); obj = c.obj; point = c.point; }
   else { arm = groundUnit(); obj = arm.obj; }
   obj.position.set(dock[0], dock[1], kind === 'drone' ? dock[2] + 0.75 : 0);
   dynamic.add(obj);
@@ -254,7 +254,7 @@ function enqueue(e: MissionEvent) {
 function apply(e: Ev) {
   switch (e.type) {
     case 'fixed': addFixed(e.t, e.R); break;
-    case 'units': for (const u of e.units) addUnit(u.id, u.kind, u.dock, u.sensors ?? []); renderUnits(); break;
+    case 'units': for (const u of e.units) addUnit(u.id, u.kind, u.dock, u.sensors ?? [], !!u.upOnly, !!u.mast, !!u.ext); renderUnits(); break;
     case 'roi': {
       const s = [e.max[0] - e.min[0], e.max[1] - e.min[1], e.max[2] - e.min[2]];
       const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(s[0], s[1], s[2])), new THREE.LineBasicMaterial({ color: 0xf2a541, transparent: true, opacity: 0.5 }));
@@ -295,13 +295,14 @@ function apply(e: Ev) {
         }
         if (u.kind === 'crawler') {
           u.obj.rotation.z = e.base[2];
-          u.point?.(e.sensorR);
+          u.point?.(e.sensorR, e.sensorT[2], Math.hypot(e.sensorT[0] - e.base[0], e.sensorT[1] - e.base[1]));
         }
         if (u.kind === 'drone') {
           // hovering level, nose toward the view direction (the gimbal pitches, the body yaws)
           const dx = e.sensorR[0], dy = e.sensorR[3];
           if (Math.hypot(dx, dy) > 0.05) u.obj.rotation.z = Math.atan2(dy, dx);
           u.obj.rotation.y = 0;
+          u.point?.(e.sensorR);
         }
         extendPath(u, [e.base[0], e.base[1], e.base[2]]);
         u.captures++;

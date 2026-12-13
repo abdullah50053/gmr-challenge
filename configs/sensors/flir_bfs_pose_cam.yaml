@@ -10,7 +10,7 @@ pattern: { type: pinhole, h_fov_deg: 98.0, v_fov_deg: 80.0, width_px: 4096, heig
 noise:
   range_sigma: { a: 0, b: 0, c: 0 }
   angular_sigma_deg: 0
-mass_kg: 0.09
+mass_kg: 0.15  # camera 90 g + ~6 mm C-mount lens ~60 g
 power: { type: wired, supply: "PoE from host platform", watts: 3 }
 price: { usd: 2400, low: 2200, high: 2700, basis: list, source: "BFS-PGE-122S6M-C $2,019 (Teledyne / Loretech list, Dec 2026) + ~6 mm C-mount wide-angle lens ~$380 (estimate)" }
 model_asset: "procedural: web/src/models.ts poseCam() (no public model)"

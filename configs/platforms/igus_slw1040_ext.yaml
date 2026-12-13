@@ -1,0 +1,14 @@
+id: igus_slw1040_ext
+make: igus
+model: drylin SLW-1040 lead-screw linear module, 500 mm stroke, NEMA 23 stepper (horizontal head extension)
+type: rail
+datasheet_url: https://www.igus.com/product/20912
+verified: true
+spec_notes: "Mounted horizontally on the carriage of the vertical SAW-1040 mast: slides the PTU-5 + Zivid 2+ M60 up to 0.5 m forward at the working height, so the low head reaches under an overhang (vehicle floor pan, low shelf) while the Jackal body and the vertical rail stay clear of it. Fully retracted while driving. SLW-1040: 2,800 N static load rating, TR10x2 or dryspin high-helix lead screw; the 3.1 kg head at 0.5 m is a ~15 N m cantilever moment on the 100 mm carriage. We model 0.08 m/s. Mass about 2.0 kg with motor (estimate)."
+mass_kg: 2.0
+payload_kg: 5
+max_speed_mps: 0.08
+stroke_m: 0.5
+power: { type: wired, supply: "Jackal 24 V user power", watts: 30, avg_watts: 8 }
+price: { usd: 950, basis: estimate, source: "RS Components SLW-1040-500 GBP 315 ex VAT (Dec 2026) + NEMA 23 stepper with driver (market estimate, Dec 2026)" }
+model_asset: "procedural: aluminium profile and carriage from datasheet dimensions (web/src/models.ts)"

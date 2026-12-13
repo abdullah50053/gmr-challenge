@@ -249,28 +249,46 @@ export function tlsUnit(): { obj: THREE.Group; setStroke: (s: number) => void } 
   return { obj, setStroke };
 }
 
-/** DJI M350 RTK: Zivid 2+ + pose camera on the lower gimbal; with `twoHeads`, a second set on the
- *  upper gimbal port (the evaluated two-head alternative) */
-export function droneUnit(twoHeads = false): THREE.Group {
+/** DJI M350 RTK with a Zivid 2+ LR110 + pose camera on a Gremsy T3V3 two-axis gimbal (no public gimbal model:
+ *  yoke built from its datasheet size, ~0.2 m). heads: 'down' = under the body (the submitted drone), 'up' = on
+ *  the upper port, looking level to straight up, 'both' = the evaluated two-head alternative. `point` tilts the
+ *  moving head to the scanner's view direction (the body yaws, the gimbal pitches). */
+export function droneUnit(heads: 'down' | 'up' | 'both' = 'down'): { obj: THREE.Group; point: (R: number[]) => void } {
   const g = new THREE.Group();
   g.add(product('m350'));
-  const down = product('zivid2plus');
-  down.rotation.set(0, H, 0);
-  down.position.set(0.3, 0, -0.33);
-  const c1 = poseCam();
-  c1.position.set(0.18, 0, -0.3);
-  c1.rotation.y = -0.9;
-  g.add(down, c1);
-  if (twoHeads) {
-    const up = product('zivid2plus');
-    up.rotation.set(0, -H, 0);
-    up.position.set(0.25, 0, 0.22);
+  const metal = new THREE.MeshStandardMaterial({ color: 0x2a2d33, metalness: 0.6, roughness: 0.4 });
+  const up = heads === 'up';
+  const pivot = new THREE.Vector3(0.3, 0, up ? 0.2 : -0.18);
+  // yoke: post from the body to the tilt axis, and the tilt axle across the head
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 12), metal);
+  post.rotation.x = Math.PI / 2;
+  post.position.set(pivot.x, pivot.y, pivot.z + (up ? -0.06 : 0.06));
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.24, 16), metal);
+  axle.position.copy(pivot);
+  const tilt = new THREE.Group();
+  tilt.position.copy(pivot);
+  tilt.rotation.y = up ? -Math.PI / 2 : Math.PI / 2; // stowed looking straight up / down
+  const head = product('zivid2plus');
+  head.position.set(0.15, 0, 0);
+  const cam = poseCam();
+  cam.position.set(0.12, 0, up ? 0.12 : -0.12);
+  cam.rotation.y = up ? 0.9 + Math.PI / 2 : -0.9 - Math.PI / 2;
+  tilt.add(head, cam);
+  g.add(post, axle, tilt);
+  if (heads === 'both') {
+    const top = product('zivid2plus');
+    top.rotation.set(0, -H, 0);
+    top.position.set(0.25, 0, 0.22);
     const c2 = poseCam();
     c2.position.set(0.14, 0, 0.24);
     c2.rotation.set(0, -0.9, Math.PI);
-    g.add(up, c2);
+    g.add(top, c2);
   }
-  return g;
+  // elevation of the view direction (column 0 of R) -> gimbal pitch; Ry(a) maps +x to (cos a, 0, -sin a)
+  const point = (R: number[]) => {
+    tilt.rotation.y = -Math.atan2(R[6], Math.hypot(R[0], R[3]));
+  };
+  return { obj: g, point };
 }
 
 export function fixedLidar(): THREE.Group {
@@ -279,18 +297,44 @@ export function fixedLidar(): THREE.Group {
 
 /** Clearpath Jackal J100 (Clearpath jackal_description meshes) + FLIR PTU-5 (ros-drivers flir_ptu meshes,
  *  pan and tilt joints from its URDF) + Zivid 2+ M60 + two body pose cameras (forward, left) */
-export function crawlerUnit(): { obj: THREE.Group; point: (R: number[]) => void } {
+export function crawlerUnit(mast = false, ext = false): { obj: THREE.Group; point: (R: number[], z?: number, reach?: number) => void } {
   const obj = new THREE.Group();
   obj.add(product('jackal'));
-  // PTU-5 on the chassis top plate (0.184 m); pan about z, tilt about the axis 97.6 mm above the flange
+  // PTU-5 on the chassis top plate (0.184 m); pan about z, tilt about the axis 97.6 mm above the flange.
+  // With the mast (igus drylin SAW-1040 on the front bumper, no public model: profile and carriage from its
+  // datasheet size) the PTU is side-mounted on the carriage, pan axis pointing forward, and rides 0.15-0.45 m.
   const ptuPan = product('ptu5_pan');
   ptuPan.position.z = 0.184;
   const ptuTilt = product('ptu5_tilt');
   ptuTilt.position.set(0.00975, 0, 0.0976);
   ptuPan.add(ptuTilt);
-  obj.add(ptuPan);
+  const carriage = new THREE.Group();
+  const ptuMount = new THREE.Group();
+  if (mast) {
+    const alu = mat(0x9aa0a6);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.1, 0.62), alu);
+    rail.position.set(0.27, 0, 0.33);
+    const motor = new THREE.Mesh(new THREE.BoxGeometry(0.057, 0.057, 0.08), mat(0x2a2d33));
+    motor.position.set(0.27, 0, 0.68);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.12, 0.1), alu);
+    plate.position.set(0.006, 0, 0);
+    carriage.add(plate);
+    carriage.position.set(0.29, 0, 0.45);
+    if (ext) {
+      // horizontal igus axis on the carriage: profile along +x; the PTU mount rides it
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 0.035), alu);
+      arm.position.set(0.29, 0, -0.07);
+      carriage.add(arm);
+    }
+    ptuMount.rotation.y = Math.PI / 2; // PTU z (pan) axis -> forward
+    ptuPan.position.set(0, 0, 0.012);
+    ptuMount.add(ptuPan);
+    carriage.add(ptuMount);
+    obj.add(rail, motor, carriage);
+  } else obj.add(ptuPan);
   const head = new THREE.Group();
   head.position.z = 0.4;
+  if (mast) head.position.set(0.32, 0, 0.45);
   const zivid = product('zivid2plus');
   head.add(zivid);
   obj.add(head);
@@ -308,12 +352,24 @@ export function crawlerUnit(): { obj: THREE.Group; point: (R: number[]) => void 
     obj.add(post);
   }
   obj.add(cam, cam2);
-  const point = (R: number[]) => {
+  const point = (R: number[], z?: number, reach?: number) => {
     const M = new THREE.Matrix4().set(R[0], R[1], R[2], 0, R[3], R[4], R[5], 0, R[6], R[7], R[8], 0, 0, 0, 0, 1);
     const local = new THREE.Matrix4().makeRotationZ(-obj.rotation.z).multiply(M);
     head.quaternion.setFromRotationMatrix(local);
-    // drive the PTU joints so its bracket follows the scanner's optical axis (local x of the Zivid model)
+    if (mast && z != null) {
+      // carriage to the capture height on the mast
+      const hz = Math.min(0.45, Math.max(0.15, z));
+      carriage.position.z = hz;
+      head.position.z = hz;
+      // head forward of the rail by the horizontal extension (reach = head distance from the body centre)
+      const e = ext && reach != null ? Math.min(0.5, Math.max(0, reach - 0.32)) : 0;
+      ptuMount.position.x = e;
+      head.position.x = 0.32 + e;
+    }
+    // drive the PTU joints so its bracket follows the scanner's optical axis (local x of the Zivid model),
+    // expressed in the PTU's own frame (side-mounted on the mast: pan axis forward)
     const d = new THREE.Vector3().setFromMatrixColumn(local, 0);
+    if (mast) d.applyAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
     ptuPan.rotation.z = Math.atan2(d.y, d.x);
     ptuTilt.rotation.y = Math.atan2(Math.hypot(d.x, d.y), d.z);
   };

@@ -60,10 +60,13 @@ export function bodyFor(g: DroneGeometry, sensor: [number, number, number], dir:
 
 export class DronePlacer implements Placer {
   cruiseZ = 6;
-  constructor(private occ: OccupancyGrid, private g: DroneGeometry, private hasTop = false) {}
+  /** hasTop: a head on the upper gimbal port; hasDown: a head on the lower (underslung) gimbal */
+  constructor(private occ: OccupancyGrid, private g: DroneGeometry, private hasTop = false, private hasDown = true) {}
 
   place(sensor: [number, number, number], dir: [number, number, number]): Placement | null {
-    const head = this.hasTop && dir[2] > this.g.topMinDz ? 1 : 0;
+    // an upper-port head looks from level to straight up (the airframe blocks anything below level)
+    if (!this.hasDown && (!this.hasTop || dir[2] < 0)) return null;
+    const head = this.hasTop && (dir[2] > this.g.topMinDz || !this.hasDown) ? 1 : 0;
     if (head === 0 && dir[2] > this.g.maxUpDz) return null;
     const body = bodyFor(this.g, sensor, dir, head);
     if (body[2] < this.g.minBodyZ || body[2] > this.g.maxBodyZ) return null;
@@ -103,6 +106,31 @@ export class DronePlacer implements Placer {
         bestT = t;
       }
     }
+    if (best) return best;
+    // Docks sit against the wall, under the perimeter catwalk: leave (or approach) at pad height, moving 3.5 m
+    // straight out from it, then climb, cruise and descend.
+    // only for points within 2.5 m of a wall (docks), one exit straight out from that wall
+    const outs = (p: [number, number, number]): [number, number, number][] => {
+      const o: [number, number, number][] = [];
+      if (p[0] > 37.5) o.push([p[0] - 3.5, p[1], p[2]]);
+      if (p[0] < -37.5) o.push([p[0] + 3.5, p[1], p[2]]);
+      if (p[1] > 33.5) o.push([p[0], p[1] - 3.5, p[2]]);
+      if (p[1] < -33.5) o.push([p[0], p[1] + 3.5, p[2]]);
+      return o.filter((q) => this.legFree(p, q));
+    };
+    const ea: [number, number, number][] = [a, ...outs(a)], eb: [number, number, number][] = [b, ...outs(b)];
+    if (ea.length + eb.length === 2) return this.astar(a, b);
+    for (const z of alts)
+      for (const p of ea)
+        for (const q of eb) {
+          if (p === a && q === b) continue;
+          const r = ([a, p, [p[0], p[1], z], [q[0], q[1], z], q, b] as [number, number, number][]).filter((w, i, arr) => i === 0 || Math.hypot(w[0] - arr[i - 1][0], w[1] - arr[i - 1][1], w[2] - arr[i - 1][2]) > 1e-6);
+          const t = this.flightTime(r);
+          if (t >= bestT) continue;
+          let ok = true;
+          for (let i = 0; ok && i + 1 < r.length; i++) ok = this.legFree(r[i], r[i + 1]);
+          if (ok) { best = r; bestT = t; }
+        }
     return best ?? this.astar(a, b);
   }
 

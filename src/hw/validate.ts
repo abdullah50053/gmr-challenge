@@ -87,9 +87,70 @@ export function validateSystem(rawSystem: unknown, cat: Catalog, hangar: MeshBVH
   }
   for (const f of sys.fiducials) if (!cat.fiducials.has(f.fiducial)) errors.push(`unknown fiducial '${f.fiducial}'`);
 
+  checkPayloads(sys, cat, errors);
+
   // Rule 4: every perception sensor product counts as one.
   const count = sys.sensors.filter((s) => cat.sensors.get(s.sensor)?.counts_toward_cap).length;
   if (count > MAX_PERCEPTION_SENSORS) errors.push(`system uses ${count} perception sensors; the limit is ${MAX_PERCEPTION_SENSORS} (Rule 4)`);
 
   return { ok: errors.length === 0, errors, warnings, perceptionSensorCount: count, system: sys };
+}
+
+/** on-board computer and wiring each mobile unit carries (kg) */
+const ONBOARD_KG = { ground: 1.5, drone: 0.4 };
+/** bracket / quick-release per mounted sensor head (kg) */
+const BRACKET_KG = 0.1;
+
+/**
+ * Rule 2 (real specifications): every carrier must hold what is mounted on it. Platforms are listed bottom-up
+ * per unit; a 'mount' with zero payload (dock, swap station) stays on the floor. Checks the base carrier
+ * (AMR, UGV or drone) against everything above it plus its computer, the lift against what rides on it, the
+ * arm and the pan-tilt against their tool sensors, and each gimbal against one scanner head.
+ */
+function checkPayloads(sys: SystemSpec, cat: Catalog, errors: string[]) {
+  for (const u of sys.units) {
+    const plats = u.platforms.map((id) => cat.platforms.get(id)).filter((p): p is NonNullable<typeof p> => !!p);
+    const carried = plats.filter((p) => !(p.type === 'mount' && p.payload_kg === 0));
+    if (!carried.length) continue;
+    const sens = sys.sensors.filter((s) => s.mount.type === 'platform' && s.mount.unit === u.id);
+    const mass = (link: (l: string) => boolean) => sens.filter((s) => s.mount.type === 'platform' && link(s.mount.link)).reduce((m, s) => m + (cat.sensors.get(s.sensor)?.mass_kg ?? 0), 0);
+    const nHeads = (link: (l: string) => boolean) => sens.filter((s) => s.mount.type === 'platform' && link(s.mount.link) && ['structured_light', 'tls'].includes(cat.sensors.get(s.sensor)?.category ?? '')).length;
+    const all = () => true;
+    const base = carried[0];
+    const isDrone = base.type === 'drone';
+    const load = carried.slice(1).reduce((m, p) => m + p.mass_kg, 0) + mass(all) + nHeads(all) * BRACKET_KG + (isDrone ? ONBOARD_KG.drone : ONBOARD_KG.ground);
+    if (load > base.payload_kg) errors.push(`unit ${u.id}: ${base.id} carries ${load.toFixed(2)} kg, over its ${base.payload_kg} kg payload (Rule 2)`);
+    const iLift = carried.findIndex((p) => p.type === 'lift');
+    if (iLift >= 0) {
+      const lift = carried[iLift];
+      const onLift = carried.slice(iLift + 1).reduce((m, p) => m + p.mass_kg, 0) + mass((l) => !l.startsWith('mast') && !l.startsWith('body')) + BRACKET_KG;
+      if (onLift > lift.payload_kg) errors.push(`unit ${u.id}: ${lift.id} lifts ${onLift.toFixed(2)} kg, over its ${lift.payload_kg} kg payload (Rule 2)`);
+    }
+    const arm = carried.find((p) => p.type === 'arm');
+    if (arm) {
+      const tool = mass((l) => l.startsWith('tool0')) + BRACKET_KG;
+      if (tool > arm.payload_kg) errors.push(`unit ${u.id}: ${arm.id} tool load ${tool.toFixed(2)} kg, over its ${arm.payload_kg} kg payload (Rule 2)`);
+    }
+    const iRail = carried.findIndex((p) => p.type === 'rail');
+    if (iRail >= 0) {
+      const rail = carried[iRail];
+      const onRail = carried.slice(iRail + 1).reduce((m, p) => m + p.mass_kg, 0) + mass((l) => l === 'ptu') + BRACKET_KG;
+      if (onRail > rail.payload_kg) errors.push(`unit ${u.id}: ${rail.id} carries ${onRail.toFixed(2)} kg, over its ${rail.payload_kg} kg payload (Rule 2)`);
+    }
+    const ptu = carried.find((p) => p.type === 'pan_tilt');
+    if (ptu) {
+      const head = mass((l) => l === 'ptu') + BRACKET_KG;
+      if (head > ptu.payload_kg) errors.push(`unit ${u.id}: ${ptu.id} carries ${head.toFixed(2)} kg, over its ${ptu.payload_kg} kg payload (Rule 2)`);
+    }
+    if (isDrone) {
+      const gimbals = carried.filter((p) => p.type === 'mount' && p.payload_kg > 0);
+      const ports = ['gimbal', 'gimbal_top'].filter((g) => mass((l) => l === g || l === `${g}_back`) > 0);
+      for (const [i, g] of ports.entries()) {
+        const head = mass((l) => l === g || l === `${g}_back`);
+        const gb = gimbals[i];
+        if (!gb) errors.push(`unit ${u.id}: scanner head on '${g}' has no gimbal in the unit's platform list (Rule 2)`);
+        else if (head + BRACKET_KG > gb.payload_kg) errors.push(`unit ${u.id}: ${gb.id} carries ${(head + BRACKET_KG).toFixed(2)} kg, over its ${gb.payload_kg} kg payload (Rule 2)`);
+      }
+    }
+  }
 }

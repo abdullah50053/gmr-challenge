@@ -1,6 +1,6 @@
 """Bill of materials from a system config + the hardware catalog (the same YAML the simulator runs).
 
-    python -m py.bom.bom --system configs/systems/baseline_2u1d2t.yaml --out docs/bom
+    python -m py.bom.bom --system configs/systems/baseline_1u1d2t1c.yaml --out docs/bom
 
 Writes bom.json (machine-readable) and bom.md (table). The PDF is built by py.bom.pdf.
 Every line traces to a catalog file: make, model, datasheet, price basis and source.

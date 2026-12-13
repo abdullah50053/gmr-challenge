@@ -10,7 +10,17 @@ export class NavGrid {
   readonly ny: number;
   readonly res: number;
   trav!: Uint8Array;
-  constructor(private occ: OccupancyGrid, private robotRadius: number, private margin: number, private height: number) {
+  /**
+   * Near the detected object (inside this xy box) the robot's whole column, up to its height, must be KNOWN
+   * FREE: an unseen overhang (a car body, a wing root) is exactly where a lift column or arm would hit.
+   */
+  knownBox: { min: number[]; max: number[] } | null = null;
+  /**
+   * strict: in the low band, a cell with ANY return blocks, even if many rays also passed through it. A thin
+   * leg or strut filling a sliver of a 15 cm cell gets one hit and many pass-throughs and would read FREE;
+   * a robot that drives under objects (the crawler) must not trust that.
+   */
+  constructor(private occ: OccupancyGrid, private robotRadius: number, private margin: number, private height: number, private strict = false) {
     this.nx = occ.nx;
     this.ny = occ.ny;
     this.res = occ.res;
@@ -23,13 +33,18 @@ export class NavGrid {
     const kTop = Math.ceil(this.height / occ.res);
     const blocked = new Uint8Array(nx * ny);
     // Driving rule: the low band (k = 1..3, 0.15-0.6 m) must be KNOWN FREE, and nothing in the
-    // robot's column may be known OCCUPIED. Higher unknown cells are allowed for the stowed robot
-    // because its mast lidar re-scans every few metres while driving (see the executor).
+    // robot's column may be known OCCUPIED. Away from the object, higher unknown cells are allowed for
+    // the stowed robot because its mast lidar re-scans every few metres while driving (see the executor);
+    // near the object (knownBox) the whole column must be known free, and no cell in it may ever have returned a
+    // hit: an underside that no sensor saw from below (a car floor 0.64 m up) otherwise reads free from rays
+    // passing under it, while the roof above it was hit.
     for (let j = 0; j < ny; j++)
       for (let i = 0; i < nx; i++) {
+        const kb = this.knownBox, [cx, cy] = occ.center(i, j, 0);
+        const near = !!kb && cx >= kb.min[0] && cx <= kb.max[0] && cy >= kb.min[1] && cy <= kb.max[1];
         for (let k = 1; k <= kTop; k++) {
-          const st = occ.stateIdx(occ.idx(i, j, k));
-          if (st === OCC || (k <= 3 && st !== FREE)) {
+          const c = occ.idx(i, j, k), st = occ.stateIdx(c);
+          if (st === OCC || ((k <= 3 || near) && st !== FREE) || ((this.strict || near) && occ.hits[c] > 0)) {
             blocked[j * nx + i] = 1;
             break;
           }
