@@ -951,7 +951,18 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   /** fly back over the station and land on it */
   function returnAndLand(u: UnitState) {
     const st = stationTop(u), pad: [number, number, number] = [u.dock[0], u.dock[1], u.dock[2] + 1.5];
-    const back = dronePlacer.route(u.body, pad);
+    const blocked = (r: [number, number, number][] | null) => !!r && fleet.wouldConflict(u.id, 'drone', u.clock, u.clock + dronePlacer.flightTime(r), r.map((q) => [...q]), u.clock + dronePlacer.flightTime(r) + 30);
+    let back = dronePlacer.route(u.body, pad);
+    for (let tries = 0; blocked(back) && tries < 30; tries++) {
+      // another robot is in the way: climb to a 6 m transit height, cross above the ground robots and
+      // descend over the station; if that is blocked too, hover and try again
+      const zT = Math.max(6, u.body[2]);
+      const l1 = dronePlacer.route(u.body, [u.body[0], u.body[1], zT]), l2 = dronePlacer.route([u.body[0], u.body[1], zT], [pad[0], pad[1], zT]), l3 = dronePlacer.route([pad[0], pad[1], zT], pad);
+      const high = l1 && l2 && l3 ? [...l1, ...l2.slice(1), ...l3.slice(1)] : null;
+      if (high && !blocked(high)) { back = high; break; }
+      u.clock += 20;
+      u.airUsed += 20;
+    }
     const tBack = back ? dronePlacer.flightTime(back) : 90;
     if (back) {
       emit({ type: 'move', unit: u.id, t0: u.clock, t1: u.clock + tBack, path: back.map((q) => [...q]) });

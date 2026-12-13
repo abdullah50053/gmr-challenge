@@ -186,7 +186,7 @@ function extendPath(u: UnitViz, p: number[]) {
   u.pathLine.geometry.setAttribute('position', new THREE.Float32BufferAttribute(u.path, 3));
 }
 
-// scanner frustum (Zivid 2+ LR110: 52.7 x 42.2 deg, drawn to 1.1 m)
+// scanner frustum (default Zivid 2+ LR110: 52.7 x 42.2 deg, drawn to 1.1 m)
 function frustum(T: number[], R: number[], color: number, len = 1.1, hf = 52.7, vf = 42.2) {
   const ty = Math.tan((hf / 2) * Math.PI / 180) * len, tz = Math.tan((vf / 2) * Math.PI / 180) * len;
   const local = [[len, ty, tz], [len, -ty, tz], [len, -ty, -tz], [len, ty, -tz]];
@@ -289,7 +289,8 @@ function apply(e: Ev) {
         u.status = e.ok ? 'scanning' : 'pose rejected';
       }
       captures++;
-      const f = frustum(e.sensorT, e.sensorR, e.ok ? 0x4fd1c5 : 0xff6b6b);
+      // field of view of the product that captured (Zivid 2+ M60 on the crawler, LR110 elsewhere), drawn to its working distance
+      const f = e.product === 'zivid2plus_m60' ? frustum(e.sensorT, e.sensorR, e.ok ? 0x4fd1c5 : 0xff6b6b, 0.6, 50.8, 42.0) : frustum(e.sensorT, e.sensorR, e.ok ? 0x4fd1c5 : 0xff6b6b);
       frustGroup.add(f);
       liveFrusta.push({ obj: f, until: e.t + 20 });
       break;

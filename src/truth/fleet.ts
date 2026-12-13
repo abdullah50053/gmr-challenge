@@ -79,7 +79,14 @@ export class Fleet {
     if (path.length > 1) mine.push(this.seg(unit, kind, t0, Math.max(t1, t0 + 1e-3), path, false));
     mine.push(this.seg(unit, kind, t1, Math.max(until, t1 + 1e-3), [path[path.length - 1]], true));
     const others: Seg[] = this.segs.filter((o) => o.unit !== unit && o.t1 >= t0);
-    for (const [u, pk] of this.park) if (u !== unit) others.push(this.seg(u, pk.kind, pk.t0, Infinity, [pk.p], true));
+    for (const [u, pk] of this.park) {
+      if (u === unit) continue;
+      // right of way: a hovering drone holds its spot only for the time already planned for it (it
+      // plans its next move later and must then keep clear of the ground robots); everything else
+      // holds its spot until it drives away
+      const until = pk.kind === 'drone' && kind !== 'drone' ? this.clockOf(u) + 5 : Infinity;
+      if (until > pk.t0) others.push(this.seg(u, pk.kind, pk.t0, until, [pk.p], true));
+    }
     for (const s of mine) for (const o of others) if (this.firstHit(s, o, margin, s === mine[0] && path.length > 1 ? 1.5 : 0) !== null) return true;
     return false;
   }
