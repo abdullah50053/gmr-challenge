@@ -103,9 +103,10 @@ The web app runs the same mission code in the browser and shows the hangar, the 
 with its manufacturer model, scanner frustums while capturing, laser-scan windows, planned (dashed) and
 driven paths, battery swaps and collisions. Models: UR10e (Universal Robots ROS 2 description, with the
 official joint offsets and an IK solve per scan pose), MiR250 (DFKI mir_robot), Zivid 2+ (zivid-ros),
+Clearpath Jackal (jackal_description), FLIR PTU-5 (ros-drivers flir_ptu, pan and tilt joints from its URDF),
 Livox Mid-360 and DJI Matrice 350 RTK (manufacturer STEP files). The LIFTKIT column, FARO Focus body,
-FLIR Blackfly S, Clearpath Jackal, FLIR PTU-5 and the swap-station deck are built from their datasheet
-dimensions and moving joints (lift stroke, pan and tilt).
+FLIR Blackfly S and the swap-station deck have no public model and are built from their datasheet
+dimensions (the LIFTKIT with its lift stroke).
 
 ## 5. Results
 

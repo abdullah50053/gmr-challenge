@@ -9,6 +9,10 @@ SOURCES (downloaded 2026-12-12):
   Zivid 2+: github.com/zivid/zivid-ros zivid_description/meshes/visual/zivid_2_plus.stl (BSD-3-Clause)
   DJI Matrice 350 RTK: dji.com download center, "Matrice 350 RTK - 3D Model" (STEP)
   Livox Mid-360: livoxtech.com download center, "Mid-360 3D Model" (STEP)
+  Clearpath Jackal J100: github.com/jackal/jackal jackal_description/meshes (jackal-base, jackal-wheel,
+    jackal-fender .stl; BSD-3-Clause), placed with the offsets in jackal_description/urdf/jackal.urdf.xacro
+  FLIR PTU-5: github.com/ros-drivers/flir_ptu flir_ptu_description/meshes (flir-ptu5-base, -pan, -tilt .stl;
+    BSD-3-Clause), joints from flir_ptu_description/urdf/ptu5.urdf.xacro
 """
 from __future__ import annotations
 
@@ -111,8 +115,46 @@ def main():
             mm.apply_transform(Y_UP_TO_Z_UP)
             ps.append((mm, c if c != (190, 195, 200) else col))
         info[name] = save(ps, name, faces)
+    info.update(jackal_and_ptu())
     (OUT / "models.json").write_text(json.dumps(info, indent=1))
 
 
+def jackal_and_ptu() -> dict:
+    """Jackal in a ground frame (z = 0 on the floor, origin under base_link); PTU-5 pan and tilt links in
+    their own joint frames (pan link: z up from the base flange; tilt link: origin on the tilt axis)."""
+    info = {}
+    ground = 0.098 - 0.0345  # wheel radius - wheel_vertical_offset: base_link height above the floor
+    def T(xyz=(0, 0, 0), rpy=(0, 0, 0)):
+        M = euler_matrix(*rpy, axes="sxyz")
+        M[:3, 3] = xyz
+        return M
+    ps = []
+    m = trimesh.load(SRC / "jackal-base.stl")
+    m.apply_transform(T((0, 0, ground - 0.0655), (90 * D, 0, 90 * D)))
+    ps.append((m, (40, 42, 46)))
+    for sx in (1, -1):
+        for sy in (1, -1):
+            w = trimesh.load(SRC / "jackal-wheel.stl")
+            w.apply_transform(T((sx * 0.131, sy * 0.375595 / 2, ground + 0.0345), (90 * D, 0, 0)))
+            ps.append((w, (25, 25, 25)))
+    for yaw in (0, 180 * D):
+        f = trimesh.load(SRC / "jackal-fender.stl")
+        f.apply_transform(T((0, 0, ground), (0, 0, yaw)))
+        ps.append((f, (242, 194, 0)))
+    info["jackal"] = save(ps, "jackal", 6000)
+    pan = [(trimesh.load(SRC / "flir-ptu5-base.stl"), (60, 62, 66)), (trimesh.load(SRC / "flir-ptu5-pan.stl"), (60, 62, 66))]
+    info["ptu5_pan"] = save(pan, "ptu5_pan", 6000)
+    info["ptu5_tilt"] = save([(trimesh.load(SRC / "flir-ptu5-tilt.stl"), (80, 84, 90))], "ptu5_tilt", 1500)
+    return info
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+
+    if sys.argv[1:] == ["--jackal-ptu"]:  # only the crawler models; keeps the other GLBs untouched
+        OUT.mkdir(parents=True, exist_ok=True)
+        info = json.loads((OUT / "models.json").read_text())
+        info.update(jackal_and_ptu())
+        (OUT / "models.json").write_text(json.dumps(info, indent=1))
+    else:
+        main()

@@ -1,7 +1,8 @@
 /**
  * Product models for the viewer. Meshes come from the manufacturers (converted by py/models/convert.py):
  * UR10e (Universal Robots ROS2 description), MiR250 (DFKI mir_robot), Zivid 2+ (zivid-ros),
- * Livox Mid-360 (Livox download center), DJI Matrice 350 RTK (DJI download center).
+ * Livox Mid-360 (Livox download center), DJI Matrice 350 RTK (DJI download center),
+ * Clearpath Jackal (jackal_description), FLIR PTU-5 (ros-drivers flir_ptu).
  * Products without a public model are built from their datasheet dimensions:
  * Ewellix LIFTKIT (column), FARO Focus (body 230 x 183 x 103 mm + mirror), FLIR Blackfly S (29 mm cube).
  *
@@ -269,44 +270,45 @@ export function fixedLidar(): THREE.Group {
   return product('mid360');
 }
 
-/** Clearpath Jackal J100 (508 x 430 x 250 mm, built from its datasheet dimensions) + FLIR PTU-5 +
- *  Zivid 2+ M60 on the tilt bracket + two body pose cameras (forward, left) */
+/** Clearpath Jackal J100 (Clearpath jackal_description meshes) + FLIR PTU-5 (ros-drivers flir_ptu meshes,
+ *  pan and tilt joints from its URDF) + Zivid 2+ M60 + two body pose cameras (forward, left) */
 export function crawlerUnit(): { obj: THREE.Group; point: (R: number[]) => void } {
   const obj = new THREE.Group();
-  const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.13), mat(0xf2c200));
-  chassis.position.z = 0.135;
-  const top = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.3, 0.04), mat(0x2a2d33));
-  top.position.z = 0.22;
-  obj.add(chassis, top);
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1]) {
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 24), mat(0x1c1c1c, 0.8));
-      w.position.set(sx * 0.13, sy * 0.185, 0.1);
-      obj.add(w);
-    }
-  // PTU-5: pan base + tilt yoke (~150 mm tall)
-  const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.07, 24), mat(0x3b3f46));
-  pan.rotation.x = Math.PI / 2;
-  pan.position.z = 0.275;
-  const yoke = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.08), mat(0x50555c));
-  yoke.position.z = 0.35;
-  obj.add(pan, yoke);
+  obj.add(product('jackal'));
+  // PTU-5 on the chassis top plate (0.184 m); pan about z, tilt about the axis 97.6 mm above the flange
+  const ptuPan = product('ptu5_pan');
+  ptuPan.position.z = 0.184;
+  const ptuTilt = product('ptu5_tilt');
+  ptuTilt.position.set(0.00975, 0, 0.0976);
+  ptuPan.add(ptuTilt);
+  obj.add(ptuPan);
   const head = new THREE.Group();
   head.position.z = 0.4;
   const zivid = product('zivid2plus');
   head.add(zivid);
   obj.add(head);
+  // pose cameras on short posts at the mounts the simulator uses (crawlerPlacer JACKAL_PTU_GEOMETRY)
   const cam = poseCam();
-  cam.position.set(0.24, 0, 0.3);
+  cam.position.set(0.22, 0, 0.3);
   cam.rotation.y = -0.14;
   const cam2 = poseCam();
-  cam2.position.set(0, 0.21, 0.3);
+  cam2.position.set(0, 0.19, 0.3);
   cam2.rotation.set(0, -0.14, Math.PI / 2);
+  for (const [x, y] of [[0.2, 0], [0, 0.17]]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.11, 10), mat(0x2a2d33));
+    post.rotation.x = Math.PI / 2;
+    post.position.set(x, y, 0.235);
+    obj.add(post);
+  }
   obj.add(cam, cam2);
   const point = (R: number[]) => {
     const M = new THREE.Matrix4().set(R[0], R[1], R[2], 0, R[3], R[4], R[5], 0, R[6], R[7], R[8], 0, 0, 0, 0, 1);
     const local = new THREE.Matrix4().makeRotationZ(-obj.rotation.z).multiply(M);
     head.quaternion.setFromRotationMatrix(local);
+    // drive the PTU joints so its bracket follows the scanner's optical axis (local x of the Zivid model)
+    const d = new THREE.Vector3().setFromMatrixColumn(local, 0);
+    ptuPan.rotation.z = Math.atan2(d.y, d.x);
+    ptuTilt.rotation.y = Math.atan2(Math.hypot(d.x, d.y), d.z);
   };
   point([0, 0, -1, 0, 1, 0, 1, 0, 0]); // stowed: looking straight up
   return { obj, point };

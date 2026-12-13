@@ -12,4 +12,4 @@ max_accel_mps2: 0.5
 footprint_m: { length: 0.508, width: 0.43, height: 0.25 }
 power: { type: battery, battery_wh: 270, watts: 34, runtime_min: 480, charge_min: 240 }  # 270 Wh pack; 8 h basic / 2 h heavy use, 4 h charge (Clearpath user manual). Payload loads are added by the simulator
 price: { usd: 21000, low: 19000, high: 26000, basis: list, source: "mybotshop.de MSRP EUR 18,207 for Jackal J100 (Dec 2026), converted; integration extra" }
-model_asset: models/clearpath_jackal.glb
+model_asset: models/jackal.glb  # Clearpath jackal_description meshes
