@@ -75,6 +75,11 @@ export class Fleet {
    * Uses only commanded paths and stop positions, which the fleet manager knows.
    */
   wouldConflict(unit: string, kind: FleetKind, t0: number, t1: number, path: number[][], until: number, margin = 0.3): boolean {
+    return this.conflictWith(unit, kind, t0, t1, path, until, margin) !== null;
+  }
+
+  /** as wouldConflict, returning the first unit in the way (or null) */
+  conflictWith(unit: string, kind: FleetKind, t0: number, t1: number, path: number[][], until: number, margin = 0.3): string | null {
     const mine: Seg[] = [];
     if (path.length > 1) mine.push(this.seg(unit, kind, t0, Math.max(t1, t0 + 1e-3), path, false));
     mine.push(this.seg(unit, kind, t1, Math.max(until, t1 + 1e-3), [path[path.length - 1]], true));
@@ -87,8 +92,8 @@ export class Fleet {
       const until = pk.kind === 'drone' && kind !== 'drone' ? this.clockOf(u) + 5 : Infinity;
       if (until > pk.t0) others.push(this.seg(u, pk.kind, pk.t0, until, [pk.p], true));
     }
-    for (const s of mine) for (const o of others) if (this.firstHit(s, o, margin, s === mine[0] && path.length > 1 ? 1.5 : 0) !== null) return true;
-    return false;
+    for (const s of mine) for (const o of others) if (this.firstHit(s, o, margin, s === mine[0] && path.length > 1 ? 1.5 : 0) !== null) return o.unit;
+    return null;
   }
 
   /** first time two segments overlap (or null); `skipFirst` metres of s's path are ignored */

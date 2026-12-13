@@ -117,6 +117,8 @@ interface UnitState {
   chargedAt: number;
   charges: number;
   loadW: number;
+  /** consecutive rounds spent waiting for another robot */
+  waitStreak: number;
 }
 
 interface Head {
@@ -336,6 +338,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       chargedAt: 0,
       charges: 0,
       loadW,
+      waitStreak: 0,
       ...(kind === 'crawler' && find('body_left') ? (() => {
         const rig = compose(invert(JACKAL_PTU_GEOMETRY.camMount), JACKAL_PTU_GEOMETRY.camMount2);
         // the two-camera rig is calibrated at the dock against hundreds of surveyed wall targets 10-45 m
@@ -384,7 +387,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     ingest(scan, u.lidar.spec, estPose, 0.015, 0.2 * D2R, { precise: false, occStride: 2, t: u.clock });
   }
 
-  let fleetConflict = false;
+  let fleetConflict = false, permanentConflict = false, lastWaitT = -Infinity;
   const fleet = new Fleet((id) => units.find((x) => x.id === id)?.clock ?? 0);
   for (const u of units) fleet.start(u.id, u.kind, u.kind === 'drone' ? stationTop(u) : [u.dock[0], u.dock[1], 0], u.clock);
   emit({ type: 'units', units: units.map((u) => ({ id: u.id, kind: u.kind, dock: [...u.dock], sensors: sys.sensors.filter((x) => x.mount.type === 'platform' && x.mount.unit === u.id).map((x) => x.sensor) })) });
@@ -554,7 +557,8 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       break;
     }
     const u = units.filter((x) => !x.done).sort((a, b) => a.clock - b.clock)[0];
-    if (stopRate > 0 && u.clock > stopWin * 1.5 && gainTotal > 0) {
+    // (a slow spell caused by robots waiting for each other is congestion, not diminishing returns)
+    if (stopRate > 0 && u.clock > stopWin * 1.5 && gainTotal > 0 && lastWaitT < u.clock - 180) {
       let recent = 0;
       for (const [t, n] of gainLog) if (t > u.clock - stopWin && t <= u.clock) recent += n;
       if (recent < stopRate * gainTotal) {
@@ -586,6 +590,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         if (s.tries < 6) u.queue.push(s);
         else for (const id of s.predicted) reserved.delete(id);
         u.clock += 20;
+        lastWaitT = u.clock;
         continue;
       }
       groundBattery(u, [s.pos[0], s.pos[1]]);
@@ -597,6 +602,7 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
         if (s.tries < 6) u.queue.push(s);
         else for (const id of s.predicted) reserved.delete(id);
         u.clock += 20;
+        lastWaitT = u.clock;
       } else if (!tlsOk) {
         for (const id of s.predicted) reserved.delete(id);
         u.idleRounds++;
@@ -623,8 +629,12 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     let executed = 0, conflicts = 0;
     for (const v of views) {
       if ((performance.now() - wall0) / 1000 > opt.maxWall_s) break;
+      permanentConflict = false;
       if (!clearOfFleet(u, v.base)) {
-        conflicts++;
+        // a finished robot parked there for good: give the view up; otherwise wait for the robot to move
+        // (after ~5 min of waiting a unit gives the view up too, so two robots never wait on each other forever)
+        if (permanentConflict || u.waitStreak >= 15) { if (v.seed >= 0) surf.looks[v.seed] = Math.max(surf.looks[v.seed], 3); }
+        else conflicts++;
         continue;
       }
       if (u.kind !== 'drone') groundBattery(u, [v.base[0], v.base[1]]);
@@ -632,14 +642,20 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       if (u.kind === 'drone' ? executeDroneView(u, v) : u.kind === 'crawler' ? executeCrawlerView(u, v) : executeView(u, v)) executed++;
       else if (fleetConflict) conflicts++;
     }
-    if (!executed && conflicts === views.length) {
-      // every view is blocked by another robot for now: wait for it to move on
+    if (!executed && conflicts > 0) {
+      // the views left are blocked by another robot for now: wait for it to move on
+      u.waitStreak++;
       u.clock += 20;
+      lastWaitT = u.clock;
       stats.fleetWaits = (stats.fleetWaits ?? 0) + 1;
     } else if (!executed) {
+      u.waitStreak = 0;
       u.idleRounds++;
       if (u.idleRounds > 3) u.done = true;
-    } else u.idleRounds = 0;
+    } else {
+      u.idleRounds = 0;
+      u.waitStreak = 0;
+    }
   }
   if (ENV.DEBUG_DOWN) say(`down-facing seed stats ground ${JSON.stringify(planner.dbgDown)} drone ${JSON.stringify(dronePlanner?.dbgDown)}`);
   return finish();
@@ -845,9 +861,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
   /** the actual planned path, once known: set `fleetConflict` so the caller waits instead of giving up */
   function fleetBlocks(u: UnitState, path: number[][], tMove: number, stay: number): boolean {
     const t1 = u.clock + tMove;
-    const blocked = fleet.wouldConflict(u.id, u.kind, u.clock, t1, path, t1 + stay);
-    if (blocked) fleetConflict = true;
-    return blocked;
+    const other = fleet.conflictWith(u.id, u.kind, u.clock, t1, path, t1 + stay);
+    // waiting only helps if the robot in the way will move; one that has finished stays parked for good
+    if (other !== null && !units.find((x) => x.id === other)?.done) fleetConflict = true;
+    return other !== null;
   }
   function clearOfFleet(u: UnitState, goal: number[], stay = 120): boolean {
     const from = u.kind === 'drone' ? u.body : [u.estBase[0], u.estBase[1], 0];
@@ -855,7 +872,10 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
     const speed = u.kind === 'drone' ? M350_GEOMETRY.speed : u.kind === 'crawler' ? CG.speed : g.speed;
     const L = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
     const t1 = u.clock + (1.3 * L) / speed;
-    return !fleet.wouldConflict(u.id, u.kind, u.clock, t1, L > 0.05 ? [from, to] : [to], t1 + stay);
+    const other = fleet.conflictWith(u.id, u.kind, u.clock, t1, L > 0.05 ? [from, to] : [to], t1 + stay);
+    if (other === null) return true;
+    if (units.find((x) => x.id === other)?.done) permanentConflict = true;
+    return false;
   }
 
   // ---------------------------------------------------------------------------
