@@ -16,7 +16,14 @@ Requires Node 20+ (and Python 3.11+ only for scoring, batches and the BOM).
 
 ```bash
 npm ci
-npm run sim -- --object assets/sample/b787_10.stl --system configs/systems/baseline_1u1d2t1c.yaml --out runs/787/scan.ply
+npm run sim -- --object web/public/samples/overhang_frame.stl --out runs/frame/scan.ply
+```
+
+For the full-size 787, save `b787_10.stl` from the challenge site's sample-submission page into
+`assets/sample/` (GMR's files are not in this repo), then:
+
+```bash
+npm run sim -- --object assets/sample/b787_10.stl --out runs/787/scan.ply
 ```
 
 The run prints progress and writes `scan.ply` (binary little-endian, `float x y z`, metres, hangar

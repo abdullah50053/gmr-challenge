@@ -151,6 +151,10 @@ def overhang_frame(rng):
 
 
 def scaled_787(rng, path="assets/sample/b787_10.stl"):
+    # GMR's sample aircraft, not in the repo: save it from the challenge site's sample-submission page
+    import os
+    if not os.path.exists(path):
+        raise SystemExit(f"scaled_787 needs {path}: save b787_10.stl from the challenge site's sample-submission page")
     m = trimesh.load(path, force="mesh")
     m.apply_scale(U(rng, 0.15, 0.6))
     m.apply_translation((0, 0, -m.bounds[0][2]))

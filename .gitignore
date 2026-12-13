@@ -16,3 +16,6 @@ assets/models_src/
 # local agent files (launch.json is shared: it starts the web app)
 .claude/*
 !.claude/launch.json
+
+# GMR sample-submission files (download from the challenge site; not redistributed)
+assets/sample/
