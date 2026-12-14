@@ -70,7 +70,7 @@ Same 18 random test objects, one seed, no per-object tuning:
 | Same + batteries + fleet deconfliction | $645k | 81.5% | 94.4% | 34 min | 1.04 mm |
 | One-head drone within its payload | $631k | 81.0% | 94.1% | 31 min | 1.04 mm |
 | Laser setups planned to 16 m, collision-safe map rules | $629k | 81.4% | 95.5% | 32 min | 1.25 mm |
-| **Submitted: crawler waits for mapped space, shortest stop order** | **$629k** | **83.9%** | **95.8%** | **32 min** | **1.22 mm** |
+| **Submitted: crawler waits for mapped space, shortest stop order** | **$629k** | **84.4%** | **95.9%** | **32 min** | **1.24 mm** |
 
 Earlier rows were run before two datasheet corrections (Zivid LR110 working range 0.7–1.7 m, Zivid 2+ M60 field of view) and a navigation fix. The last row adds battery runtimes and the fleet rule that keeps robots apart (see the write-up); robots now wait for each other, which costs 1.2 points. The one-head row drops the drone's second scanner, which the M350 cannot lift (a two-head M400 gave 81.1%, ~$15k more). The submitted row plans laser setups to 16 m and fixes three ways robots could reach into an obstacle they had only partly seen; it has no object or hangar collisions. The submitted row fixes the crawler retiring when its first plan came back empty (nothing under the object is mapped 10 s into a mission), so it now scans under tanks and vehicles; it also visits each round's stops in the shortest order.
 
