@@ -683,6 +683,12 @@ export function runMission(hangar: TriMesh, object: TriMesh, sys: SystemSpec, ca
       if (u.kind === 'drone') holdHigh(u);
       u.clock += 20;
       stats.fleetWaits = (stats.fleetWaits ?? 0) + 1;
+    } else if (!executed && (u.kind === 'drone' || u.kind === 'crawler') && u.idleRounds < 45 && units.some((x) => x !== u && !x.done && x.kind !== 'drone' && x.kind !== 'crawler')) {
+      // no route to any planned view yet (early on, the airspace or the space under the object is not mapped):
+      // wait a minute at the dock while the other robots map, then plan again, instead of retiring
+      if (u.kind === 'drone' ? !u.airborne : Math.hypot(u.estBase[0] - u.dock[0], u.estBase[1] - u.dock[1]) < 0.5) u.chargedAt = u.clock + 60;
+      u.idleRounds++;
+      u.clock += 60;
     } else if (!executed) {
       u.waitStreak = 0;
       u.idleRounds++;
