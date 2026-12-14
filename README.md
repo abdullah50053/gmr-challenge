@@ -77,7 +77,7 @@ it as a proxy for the judges' metric.
 | Global reference | Surveyed coded targets on the floor, walls and roof (not sensors) | Every scan gets an absolute 1–2 mm pose, so nothing drifts across a 60 m object |
 
 Mean over 18 random test objects: **84.4% coverage within 3 mm, 95.9% within 100 mm, 1.24 mm RMS,
-32 min** (max 69) (no object or hangar collisions). GMR's full-size 787 sample: **79.8% within 3 mm, 93.4% within 100 mm, 1.66 mm RMS, 111 min**, no collisions (measured before the final crawler and drone wait fixes; a rerun is in progress). Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
+32 min** (max 69) (no object or hangar collisions). GMR's full-size 787 sample: **81.3% within 3 mm, 93.6% within 100 mm, 1.74 mm RMS, 124 min**. Why the crawler is there, and how the alternatives compare, is in `docs/RESEARCH.md`.
 
 ## How it works
 

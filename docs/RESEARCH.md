@@ -77,7 +77,7 @@ Earlier rows were run before two datasheet corrections (Zivid LR110 working rang
 Largest crawler gains (before the fleet rules): aircraft-like 73.4% → 94.0% and 71.4% → 95.0%, table with undercut 54.6% → 69.9%,
 scaled 787 70.1% → 78.0% and 85.3% → 91.3%. On an aircraft-like object the crawler's median pose error
 was 1.8 mm (arm unit 0.7 mm, drone 1.4 mm, laser scanners 0.4–0.5 mm). On GMR's full-size 787 the gain
-is small (74.0% → 74.6% before the fleet rules; 79.8% as submitted, mostly from the longer laser range): its undersides are 2–5 m up, beyond the crawler's reach.
+is small (74.0% → 74.6% before the fleet rules; 79.8% before the crawler and drone wait fixes, 81.3% as submitted, mostly from the longer laser range): its undersides are 2–5 m up, beyond the crawler's reach.
 
 The cost is time: the crawler makes several hundred small captures on an aircraft, so the mean mission
 grows from 28 to 39 min (32 min as submitted; field mean 48 min). We kept it because coverage carries 30% of the score
